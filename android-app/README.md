@@ -44,6 +44,20 @@ release, and real Galaxy power/network conditions still need device confirmation
 The original draft PR #5 forwarded each clip's end back to the WebView. This implementation
 replaces that design; the old draft must not be merged alongside this version.
 
+## 1.1.2: remove retired device-voice files
+
+The application deletes only `cacheDir/device-narration` at process startup, before
+the reader or playback service starts. This removes WAV files left by older device
+TTS fallback versions. Other cache files, downloaded books, login state and reading
+progress are untouched. Cleanup does not follow symbolic links and is retried on
+the next launch if a file cannot be removed. New versions cannot generate device TTS.
+
+This migration requires installing the updated APK/AAB; a website deployment cannot
+delete files inside an already-installed older Android app. On an older Galaxy app,
+stop narration, force-stop the app, then use Settings > Apps > 명작무료책방 > Storage >
+Clear cache. Do not use Clear data. The server audio bucket contains Google narrator
+MP3s, not these device WAVs, so it must not be cleared for this migration.
+
 ## 0.2.1: recovery during a long book
 
 The service retries transient network/server/storage failures with delays capped at 15 seconds,
