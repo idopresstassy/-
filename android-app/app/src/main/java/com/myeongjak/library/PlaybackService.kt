@@ -25,12 +25,10 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 
 @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 class PlaybackService : MediaSessionService() {
   private lateinit var player: ExoPlayer
-  private lateinit var speech: DeviceSpeechFiles
   private var mediaSession: MediaSession? = null
   private var queue: NarrationQueue? = null
   private var sourceFactory: ProgressiveMediaSource.Factory? = null
@@ -41,7 +39,6 @@ class PlaybackService : MediaSessionService() {
   private var retryCount = 0
   private var lastErrorCode: Int? = null
   private var lastStopReason: Int? = null
-  private val deviceVoices = ConcurrentHashMap.newKeySet<Int>()
   private val handler = Handler(Looper.getMainLooper())
   private val ticker = object : Runnable {
     override fun run() { publish(); handler.postDelayed(this, 1000) }
@@ -53,7 +50,6 @@ class PlaybackService : MediaSessionService() {
     manager.createNotificationChannel(NotificationChannel(CHANNEL, "오디오 낭독", NotificationManager.IMPORTANCE_LOW))
     setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this)
       .setNotificationId(NOTIFICATION).setChannelId(CHANNEL).build())
-    speech = DeviceSpeechFiles(this)
     player = ExoPlayer.Builder(this)
       .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15000, 30000, 1000, 1500).build())
       // Explicitly enable Media3's internal progress checks. They compare the
@@ -131,9 +127,8 @@ class PlaybackService : MediaSessionService() {
         queue = next
         appended = 0
         error = null
-        deviceVoices.clear()
         val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(15000).setReadTimeoutMs(30000)
-        resolver = AudioResolverFactory.create(next, speech, deviceVoices)
+        resolver = AudioResolverFactory.create(next)
         val data = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), resolver!!)
         sourceFactory = ProgressiveMediaSource.Factory(data)
         appendUpcoming()
@@ -216,7 +211,7 @@ class PlaybackService : MediaSessionService() {
       .put("loading", retryTask != null || player.playbackState == Player.STATE_BUFFERING).put("finished", player.playbackState == Player.STATE_ENDED)
       .put("recoveryAttempt", retryCount).put("lastErrorCode", lastErrorCode ?: JSONObject.NULL)
       .put("lastStopReason", lastStopReason ?: JSONObject.NULL)
-      .put("deviceVoice", deviceVoices.contains(index)).put("error", error ?: JSONObject.NULL))
+      .put("deviceVoice", false).put("error", error ?: JSONObject.NULL))
   }
 
   override fun onDestroy() {
@@ -224,7 +219,6 @@ class PlaybackService : MediaSessionService() {
     handler.removeCallbacksAndMessages(null)
     mediaSession?.release()
     player.release()
-    speech.close()
     mediaSession = null
     super.onDestroy()
   }

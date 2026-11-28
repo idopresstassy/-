@@ -165,7 +165,7 @@ describe("audio position after line spacing/font size reflow", () => {
       ontimeupdate: null as (() => void) | null, onended: null as (() => void) | null, onerror: null };
     const request = vi.fn(async (item: ReaderAudioSentence) => ({ fallback: false as const, audioUrl: `clip-${item.id}` }));
     const player = new ReaderAudioPlayback({ audio: audio as unknown as HTMLAudioElement,
-      request, preload: request, nextBatch: () => null, speak: () => () => {}, onState: () => {},
+      request, preload: request, nextBatch: () => null, invalidate: () => {}, onState: () => {},
       onCursor: (batch, index) => f.position.update(batch.rows[index], 0),
       onProgress: (item, progress) => f.position.update(item, progress),
     });

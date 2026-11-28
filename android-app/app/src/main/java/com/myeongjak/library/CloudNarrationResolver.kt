@@ -11,11 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Called by ExoPlayer's loader thread, including while the Activity is stopped. */
 @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
-class CloudNarrationResolver(
-  private val queue: NarrationQueue,
-  private val fallback: DeviceSpeechFiles,
-  private val deviceVoices: MutableSet<Int>
-) : ResolvingDataSource.Resolver {
+class CloudNarrationResolver(private val queue: NarrationQueue) : ResolvingDataSource.Resolver {
   private val urls = ConcurrentHashMap<Int, Pair<Long, Uri>>()
 
   fun invalidate() { urls.clear() }
@@ -34,15 +30,13 @@ class CloudNarrationResolver(
       if (attempt < 2) Thread.sleep(1000)
     }
     val response = result ?: throw IOException("Empty audio response")
-    val uri = if (response.optBoolean("fallback")) {
-      // The same server quota applies. Local device speech does not call Google Cloud.
-      deviceVoices.add(index)
-      Uri.fromFile(fallback.synthesize(row.text))
-    } else {
-      val url = Uri.parse(response.getString("audioUrl"))
-      if (url.scheme != "https" || url.host.isNullOrBlank() || url.userInfo != null) throw IOException("Invalid audio URL")
-      url
-    }
+    // Legacy servers can still return fallback:true. Never synthesize a local
+    // replacement: temporary failures retry the same narrator, policy limits stop.
+    if (response.optBoolean("fallback")) throw NarrationRequestException(
+      if (response.optString("reason") in setOf("busy", "unavailable")) 503 else 403
+    )
+    val uri = Uri.parse(response.getString("audioUrl"))
+    if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) throw IOException("Invalid audio URL")
     if (urls.size >= 8) urls.keys.minOrNull()?.let { urls.remove(it) }
     urls[index] = System.currentTimeMillis() to uri
     return dataSpec.withUri(uri)
@@ -68,6 +62,6 @@ class CloudNarrationResolver(
 @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 object AudioResolverFactory {
   internal var testResolver: ResolvingDataSource.Resolver? = null
-  fun create(queue: NarrationQueue, fallback: DeviceSpeechFiles, voices: MutableSet<Int>): ResolvingDataSource.Resolver =
-    (if (BuildConfig.DEBUG) testResolver else null) ?: CloudNarrationResolver(queue, fallback, voices)
+  fun create(queue: NarrationQueue): ResolvingDataSource.Resolver =
+    (if (BuildConfig.DEBUG) testResolver else null) ?: CloudNarrationResolver(queue)
 }

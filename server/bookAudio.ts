@@ -1,4 +1,5 @@
 import { createHash, createSign } from "node:crypto";
+import { TRPCError } from "@trpc/server";
 import { getSupabaseAdmin } from "./supabase";
 import { getBookById } from "./supabaseDb";
 
@@ -95,7 +96,7 @@ export async function getOrCreateBookSentenceAudio(input: AudioRequest) {
   if (text.length > 4000) throw new Error("문장을 4,000자 이하로 나눠 주세요.");
 
   const book = await getBookById(input.bookId);
-  if (!book) throw new Error("도서를 찾을 수 없습니다.");
+  if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "도서를 찾을 수 없습니다." });
   let canonicalText = book.content ?? "";
   if (!canonicalText.trim() && book.googleDriveUrl) {
     const match = book.googleDriveUrl.match(/\/document\/d\/([a-zA-Z0-9_-]+)/);
@@ -106,15 +107,15 @@ export async function getOrCreateBookSentenceAudio(input: AudioRequest) {
   }
   const normalize = (value: string) => value.normalize("NFC").replace(/\([^)]*[\u3400-\u4DBF\u4E00-\u9FFF][^)]*\)|（[^）]*[\u3400-\u4DBF\u4E00-\u9FFF][^）]*）/g, "").replace(/[\u00B9\u00B2\u00B3\u2070-\u2079†‡※]/g, "").replace(/\s+/g, " ").trim();
   if (!canonicalText || !normalize(canonicalText).includes(normalize(text))) {
-    throw new Error("뷰어에 표시된 도서 문장과 원문이 일치하지 않습니다.");
+    throw new TRPCError({ code: "BAD_REQUEST", message: "도서 내용이 변경되었거나 원문과 일치하지 않습니다. 책을 다시 열어 주세요." });
   }
 
   const pilotSetting = process.env.GOOGLE_TTS_PILOT_BOOK_ID?.trim() || "";
   const pilotBookId = Number(pilotSetting);
   if (pilotSetting.toLowerCase() !== "all" && (!Number.isInteger(pilotBookId) || input.bookId !== pilotBookId)) {
-    return { fallback: true as const, reason: "pilot_only" as const };
+    throw new TRPCError({ code: "FORBIDDEN", message: "이 도서의 성우 음성은 아직 준비되지 않았습니다." });
   }
-  if (!serviceAccount()) return { fallback: true as const, reason: "not_configured" as const };
+  if (!serviceAccount()) throw new TRPCError({ code: "FORBIDDEN", message: "성우 음성 서비스를 사용할 수 없습니다. 관리자에게 문의해 주세요." });
 
   const sourceHash = sha256(text);
   const pauseSetting = process.env.GOOGLE_TTS_PAUSE_TEST_BOOK_ID?.trim().toLowerCase() || "";
@@ -137,7 +138,9 @@ export async function getOrCreateBookSentenceAudio(input: AudioRequest) {
   });
   if (reserveError) throw new Error(`오디오 캐시 예약에 실패했습니다: ${reserveError.message}`);
 
-  if (reservation?.status === "quota") return { fallback: true as const, reason: "quota" as const };
+  // Never send fallback:true: installed Android versions interpret it as permission
+  // to synthesize device speech, even when their WebView is asleep.
+  if (reservation?.status === "quota") throw new TRPCError({ code: "FORBIDDEN", message: "이번 달 성우 음성 생성 한도에 도달했습니다. 관리자에게 문의해 주세요." });
   if (reservation?.status === "pending") {
     // Another reader is generating this exact sentence. Wait briefly for the shared cache.
     for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -148,7 +151,7 @@ export async function getOrCreateBookSentenceAudio(input: AudioRequest) {
         return { audioUrl: await signedAudioUrl(data.storage_path), fallback: false as const, cached: true };
       }
     }
-    return { fallback: true as const, reason: "busy" as const };
+    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "선택한 성우 음성을 준비하고 있습니다. 잠시 후 다시 듣기를 눌러 주세요." });
   }
 
   if (reservation?.status === "ready" && reservation.storage_path) {
@@ -164,7 +167,7 @@ export async function getOrCreateBookSentenceAudio(input: AudioRequest) {
       p_cache_key: cacheKey, p_characters: text.length, p_release_usage: true,
     });
     console.error("Book audio synthesis failed:", error instanceof Error ? error.message : "unknown error");
-    return { fallback: true as const, reason: "unavailable" as const };
+    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "선택한 성우 음성을 불러오지 못했습니다. 잠시 후 다시 듣기를 눌러 주세요." });
   }
 
   const { error: uploadError } = await supabase.storage.from(AUDIO_BUCKET).upload(storagePath, audio, {

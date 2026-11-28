@@ -26,12 +26,32 @@ afterEach(() => vi.unstubAllGlobals());
 describe("native narration handover", () => {
   it("immediately cancels loading on pause while retaining the selected clip and voice", () => {
     const s = setup();
-    s.snapshot({ loading: true, deviceVoice: true });
+    s.snapshot({ loading: true });
     s.player.pause();
     expect(s.player.playing).toBe(false);
     expect(s.player.cursor?.batch.rows[0].id).toBe(2);
-    expect(s.options.onState).toHaveBeenLastCalledWith({ playing: false, loading: false, browserVoice: true, error: null });
+    expect(s.options.onState).toHaveBeenLastCalledWith({ playing: false, loading: false, browserVoice: false, error: null });
     expect(JSON.parse(s.bridge.postMessage.mock.lastCall![0]).action).toBe("pause");
+    s.player.dispose();
+  });
+
+  it("stops a device-voice clip buffered by an older app and replaces the queue on resume", () => {
+    const s = setup();
+    s.snapshot({ deviceVoice: true });
+    expect(JSON.parse(s.bridge.postMessage.mock.lastCall![0]).action).toBe("pause");
+    expect(s.player.playing).toBe(false);
+    expect(s.options.onProgress).not.toHaveBeenCalled();
+    expect(s.options.onState.mock.lastCall![0]).toMatchObject({ browserVoice: false, playing: false, loading: false });
+    expect(s.options.onState.mock.lastCall![0].error).toContain("기본 음성 재생을 중지");
+    const count = s.bridge.postMessage.mock.calls.length;
+    s.snapshot({ deviceVoice: true, playing: false });
+    expect(s.bridge.postMessage).toHaveBeenCalledTimes(count);
+    s.player.resume();
+    const payload = JSON.parse(s.bridge.postMessage.mock.lastCall![0]);
+    expect(payload.action).toBe("start");
+    expect(payload.rows.map((item: ReaderAudioSentence) => item.id)).toEqual([2, 3]);
+    s.snapshot({ deviceVoice: false });
+    expect(s.player.playing).toBe(true);
     s.player.dispose();
   });
 

@@ -40,7 +40,6 @@ import { cleanReaderAudioText, collectPageAudioSentences, collectBookAudioSenten
 import { ReaderAudioPosition } from "@/lib/readerAudioPosition";
 import { scheduleReaderAudioPreparation } from "@/lib/readerAudioScheduling";
 import { ReaderAudioPlayback, type ReaderAudioBatch } from "@/lib/readerAudioPlayback";
-import { speakReaderText } from "@/lib/readerBrowserSpeech";
 import { NativeReaderAudioPlayback, nativeNarrationBridge } from "@/lib/readerNativeAudio";
 import { retrySelectedNarrator } from "@/lib/readerNarratorRetry";
 
@@ -184,7 +183,6 @@ export default function Reader() {
 
   const [isAudioLoading, setIsAudioLoading] = useState(false);
   const [audioSpeed, setAudioSpeed] = useState(0.8);
-  const [audioUsesBrowserVoice, setAudioUsesBrowserVoice] = useState(false);
   const audioElementRef = useRef<HTMLAudioElement>(null);
   const audioPlayerRef = useRef<ReaderAudioPlayback | NativeReaderAudioPlayback | null>(null);
   const [audioPlaybackError, setAudioPlaybackError] = useState<string | null>(null);
@@ -194,6 +192,17 @@ export default function Reader() {
   const preloadedAudioRef = useRef(new Map<string, HTMLAudioElement>());
   const audioCacheKey = useCallback((item: ReaderAudioSentence) =>
     String(bookId) + ":" + item.pageNumber + ":" + item.sentenceNumber + ":" + item.text, [bookId]);
+  const invalidateReaderAudio = useCallback((item: ReaderAudioSentence) => {
+    const key = audioCacheKey(item);
+    audioRequestCacheRef.current.delete(key);
+    const audio = preloadedAudioRef.current.get(key);
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      preloadedAudioRef.current.delete(key);
+    }
+  }, [audioCacheKey]);
   const requestReaderAudio = useCallback((item: ReaderAudioSentence) => {
     const key = audioCacheKey(item);
     const cache = audioRequestCacheRef.current;
@@ -494,9 +503,9 @@ export default function Reader() {
   // The controller reads current layout/configuration through refs, but never
   // waits for a React render to advance the media queue.
   const audioRuntimeRef = useRef({ bookId, totalPages, stride, audioSpeed, audioProgressKey, readMode,
-    title: book?.title ?? "도서 낭독", requestReaderAudio, prepareReaderAudio });
+    title: book?.title ?? "도서 낭독", requestReaderAudio, prepareReaderAudio, invalidateReaderAudio });
   audioRuntimeRef.current = { bookId, totalPages, stride, audioSpeed, audioProgressKey, readMode,
-    title: book?.title ?? "도서 낭독", requestReaderAudio, prepareReaderAudio };
+    title: book?.title ?? "도서 낭독", requestReaderAudio, prepareReaderAudio, invalidateReaderAudio };
 
   const savedAudioPositionRef = useRef("");
   const audioPosition = useMemo(() => new ReaderAudioPosition(
@@ -553,7 +562,7 @@ export default function Reader() {
         const rows = collectFollowingAudioSentences(contentRef.current, audioRuntimeRef.current.stride, lastId);
         return rows.length ? { page: rows[0].pageNumber - 1, rows } : null;
       },
-      speak: speakReaderText,
+      invalidate: (row) => audioRuntimeRef.current.invalidateReaderAudio(row),
       onCursor: (batch, index) => {
         const row = batch.rows[index];
         setAudioActiveSentenceId(row.id);
@@ -570,7 +579,6 @@ export default function Reader() {
       onState: (state) => {
         setIsAudioPlaying(state.playing);
         setIsAudioLoading(state.loading);
-        setAudioUsesBrowserVoice(state.browserVoice);
         setAudioPlaybackError(state.error);
         if (!state.playing && !audioPlayerRef.current?.cursor) {
           setAudioActiveSentenceId(null);
@@ -650,15 +658,14 @@ export default function Reader() {
     if (player?.playing || audioRequest || isAudioLoading) { pauseAudio(); return; }
     if (!audioPosition.following) { requestAudioPage(currentPage); return; }
     if (player?.cursor) {
-      if (audioUsesBrowserVoice) retryAudioNarrator();
-      else player.resume();
+      player.resume();
       return;
     }
     let saved: { page?: number; sentenceId?: number } = {};
     try { saved = JSON.parse(localStorage.getItem(audioProgressKey) || "{}"); } catch { /* Start from the current page. */ }
     requestAudioPage(Number.isInteger(saved.page) ? Number(saved.page) : currentPage,
       Number.isInteger(saved.sentenceId) ? Number(saved.sentenceId) : null);
-  }, [getAudioPlayer, pauseAudio, audioProgressKey, requestAudioPage, currentPage, audioUsesBrowserVoice, retryAudioNarrator, audioPosition, audioRequest, isAudioLoading]);
+  }, [getAudioPlayer, pauseAudio, audioProgressKey, requestAudioPage, currentPage, audioPosition, audioRequest, isAudioLoading]);
 
   const skipAudioSentence = useCallback((direction: -1 | 1) => {
     const player = getAudioPlayer();
@@ -971,6 +978,16 @@ export default function Reader() {
         </div>
       )}
 
+      {audioPlaybackError && !audioPending && (
+        <div role="status" aria-live="polite" className={`absolute top-16 inset-x-4 z-40 mx-auto max-w-lg rounded-xl border p-4 shadow-lg ${theme === "dark" ? "bg-gray-800 border-amber-700 text-gray-100" : "bg-white border-amber-200 text-gray-900"}`}>
+          <p className="text-sm">{audioPlaybackError}</p>
+          <button type="button" onClick={retryAudioNarrator}
+            className="mt-2 rounded-lg bg-amber-600 px-3 py-2 text-sm text-white">
+            성우 음성 다시 듣기
+          </button>
+        </div>
+      )}
+
       {/* TOC Panel */}
       <AnimatePresence>
         {showToc && (
@@ -1171,21 +1188,16 @@ export default function Reader() {
                     {[0.8, 1, 1.2, 1.5].map((speed) => <option key={speed} value={speed}>{speed.toFixed(1)}배</option>)}
                   </select>
                 </label>
-                {audioUsesBrowserVoice && (
+                {audioPlaybackError && (
                   <div className="mt-3 space-y-2">
-                    <p role="status" className="text-xs text-muted-foreground">
-                      {nativeNarrationBridge() ? "기기 기본 음성 사용 중" : "브라우저 기본 음성 사용 중"}
-                    </p>
                     <button type="button" onClick={retryAudioNarrator} disabled={isAudioLoading || audioActiveSentenceId === null}
                       className="w-full rounded-lg border border-amber-600 px-3 py-2 text-sm text-amber-700 dark:text-amber-400 disabled:opacity-50">
                       {isAudioLoading ? "선택한 성우 확인 중…" : "선택한 성우로 다시 듣기"}
                     </button>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      현재 문단의 처음부터 다시 읽습니다. 구글 음성을 사용할 수 없거나 월 사용 한도에 도달한 경우에는 기본 음성으로 이어 읽습니다.
-                    </p>
                   </div>
                 )}
-                {nativeNarrationBridge() && !audioUsesBrowserVoice && <p className="mt-2 text-xs text-muted-foreground">앱에서 연속 낭독 중 · 화면을 꺼도 이어듣기</p>}
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">선택한 성우 음성으로만 읽습니다. 음성을 불러오지 못하면 해당 문단에서 멈추며, 다시 듣기를 누르면 재시도합니다.</p>
+                {nativeNarrationBridge() && <p className="mt-2 text-xs text-muted-foreground">앱에서 연속 낭독 · 화면을 꺼도 이어듣기</p>}
                 {audioPlaybackError && <p role="status" className="mt-2 text-xs text-amber-700">{audioPlaybackError}</p>}
               </div>
 

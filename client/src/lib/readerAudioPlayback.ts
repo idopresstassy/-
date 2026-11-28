@@ -1,21 +1,21 @@
 import type { ReaderAudioSentence } from "./readerAudioText";
 
 export type ReaderAudioBatch = { page: number; rows: ReaderAudioSentence[] };
-export type ReaderAudioClip = { fallback: true } | { fallback: false; audioUrl: string };
+// Accept legacy responses only to stop safely; they never enable device speech.
+export type ReaderAudioClip = { fallback: true; reason?: string } | { fallback: false; audioUrl: string };
 export type ReaderAudioPlaybackState = {
   playing: boolean;
   loading: boolean;
   browserVoice: boolean;
   error: string | null;
 };
-export type ReaderSpeechCallbacks = { progress(value: number): void; end(): void; error(): void };
 
 type PlaybackOptions = {
   audio: HTMLAudioElement;
   request(row: ReaderAudioSentence): Promise<ReaderAudioClip>;
   preload(row: ReaderAudioSentence): Promise<ReaderAudioClip>;
   nextBatch(batch: ReaderAudioBatch, excluded: Set<number>): ReaderAudioBatch | null;
-  speak(text: string, speed: number, callbacks: ReaderSpeechCallbacks): () => void;
+  invalidate(row: ReaderAudioSentence): void;
   onCursor(batch: ReaderAudioBatch, index: number): void;
   onProgress(row: ReaderAudioSentence, progress: number): void;
   onState(state: ReaderAudioPlaybackState): void;
@@ -29,7 +29,6 @@ export class ReaderAudioPlayback {
   private token = 0;
   private disposed = false;
   private loadedRow: ReaderAudioSentence | null = null;
-  private stopSpeech: (() => void) | null = null;
   private completed = new Set<number>();
   private preparedNext: ReaderAudioBatch | null | undefined;
   private ready = new WeakMap<ReaderAudioSentence, ReaderAudioClip>();
@@ -53,9 +52,6 @@ export class ReaderAudioPlayback {
     audio.ontimeupdate = null;
     audio.onerror = null;
     audio.pause();
-    const stop = this.stopSpeech;
-    this.stopSpeech = null;
-    stop?.();
   }
 
   start(batch: ReaderAudioBatch, index = 0) {
@@ -155,7 +151,7 @@ export class ReaderAudioPlayback {
     const token = this.token;
     const row = batch.rows[this.index];
     const current = () => !this.disposed && this.playing && this.token === token;
-    this.notify({ playing: true, loading: true, error: null });
+    this.notify({ playing: true, loading: true, browserVoice: false, error: null });
     if (!resume) this.options.onCursor(batch, this.index);
     const progress = (value: number) => { if (current()) this.options.onProgress(row, value); };
     const end = () => {
@@ -169,25 +165,13 @@ export class ReaderAudioPlayback {
       this.cancelCurrent();
       this.notify({ playing: false, loading: false, error: message });
     };
-    let fallbackStarted = false;
-    const browser = () => {
-      if (!current() || fallbackStarted) return;
-      fallbackStarted = true;
-      // A failed/expired MP3 URL must not trap subsequent attempts in fallback.
+    const unavailable = (message = "선택한 성우 음성을 불러오지 못했습니다. 잠시 후 다시 듣기를 눌러 주세요.") => {
+      if (!current()) return;
+      // Invalidate both controller and request caches so retry gets a fresh URL.
       this.ready.delete(row);
-      const audio = this.options.audio;
-      audio.onerror = null;
-      audio.onended = null;
-      audio.ontimeupdate = null;
-      audio.pause();
+      this.options.invalidate(row);
       this.loadedRow = null;
-      this.notify({ browserVoice: true, loading: false });
-      try {
-        this.stopSpeech = this.options.speak(row.text, this.speed, {
-          progress, end,
-          error: () => blocked("기본 음성이 멈췄습니다. 듣기를 눌러 다시 시작해 주세요."),
-        });
-      } catch { blocked("이 기기에서 기본 음성을 시작할 수 없습니다. 잠시 후 듣기를 눌러 주세요."); }
+      blocked(message);
     };
     const cloud = (url?: string) => {
       if (!current()) return;
@@ -199,7 +183,7 @@ export class ReaderAudioPlayback {
         if (audio.duration > 0) progress(audio.currentTime / audio.duration);
       };
       audio.onended = end;
-      audio.onerror = browser;
+      audio.onerror = () => unavailable();
       this.notify({ browserVoice: false, loading: true });
       void audio.play().then(() => {
         if (current()) this.notify({ loading: false });
@@ -207,7 +191,7 @@ export class ReaderAudioPlayback {
         if (!current()) return;
         if (error instanceof Error && error.name === "NotAllowedError") {
           blocked("휴대폰이 재생을 멈췄습니다. 화면이나 잠금화면의 재생 버튼을 눌러 이어 들어 주세요.");
-        } else browser();
+        } else unavailable();
       });
     };
     if (resume && this.loadedRow === row && !this.options.audio.ended) cloud();
@@ -216,9 +200,9 @@ export class ReaderAudioPlayback {
       if (ready && !ready.fallback) cloud(ready.audioUrl);
       else void this.fetch(row, false).then((clip) => {
         if (!current()) return;
-        if (clip.fallback) browser();
+        if (clip.fallback) unavailable();
         else cloud(clip.audioUrl);
-      }).catch(browser);
+      }).catch((error: unknown) => unavailable(error instanceof Error ? error.message : undefined));
     }
     this.prefetch();
   }
