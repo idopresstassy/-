@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { ReaderAudioPlayback, type ReaderAudioBatch, type ReaderAudioClip, type ReaderSpeechCallbacks } from "./readerAudioPlayback";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ReaderAudioPlayback, type ReaderAudioBatch, type ReaderAudioClip } from "./readerAudioPlayback";
 import type { ReaderAudioSentence } from "./readerAudioText";
 import { retrySelectedNarrator } from "./readerNarratorRetry";
 
@@ -52,33 +52,34 @@ function setup(batches: ReaderAudioBatch[], request = vi.fn(async (item: ReaderA
     expect(next.rows.every((item) => !excluded.has(item.id))).toBe(true);
     return next;
   });
-  let speech: ReaderSpeechCallbacks | undefined;
-  const speak = vi.fn((_text: string, _speed: number, callbacks: ReaderSpeechCallbacks) => {
-    speech = callbacks;
-    return vi.fn();
-  });
+  const speak = vi.fn();
+  vi.stubGlobal("speechSynthesis", { speak });
+  const invalidate = vi.fn();
   const player = new ReaderAudioPlayback({
-    audio: audio as unknown as HTMLAudioElement, request, preload, nextBatch, speak, onCursor, onState, onProgress,
+    audio: audio as unknown as HTMLAudioElement, request, preload, nextBatch, invalidate, onCursor, onState, onProgress,
   });
-  return { player, audio, request, preload, nextBatch, speak, onCursor, onState, onProgress, speech: () => speech };
+  return { player, audio, request, preload, nextBatch, speak, invalidate, onCursor, onState, onProgress };
 }
+afterEach(() => vi.unstubAllGlobals());
 
 describe("ReaderAudioPlayback without UI commits", () => {
-  it("rechecks the chosen narrator after fallback and ignores the old speech completion", async () => {
+  it("stops a legacy fallback response at the same paragraph and retries the chosen narrator", async () => {
     const batch = { page: 0, rows: [row(0), row(1)] };
     const request = vi.fn(async (item: ReaderAudioSentence): Promise<ReaderAudioClip> => clip(item))
       .mockResolvedValueOnce({ fallback: true });
     const s = setup([batch], request);
     s.player.start(batch);
     await settle();
-    const oldSpeech = s.speech()!;
-    expect(s.onState.mock.lastCall![0].browserVoice).toBe(true);
+    expect(s.player.playing).toBe(false);
+    expect(s.player.cursor?.index).toBe(0);
+    expect(s.speak).not.toHaveBeenCalled();
+    expect(s.onState.mock.lastCall![0].browserVoice).toBe(false);
+    expect(s.onState.mock.lastCall![0].error).toContain("성우");
     expect(retrySelectedNarrator(s.player, vi.fn())).toBe(true);
     await settle();
     expect(request).toHaveBeenCalledTimes(2);
     expect(s.audio.src).toBe("audio-0");
     expect(s.onState.mock.lastCall![0].browserVoice).toBe(false);
-    oldSpeech.end();
     expect(s.player.cursor?.index).toBe(0);
     s.audio.end();
     expect(s.audio.src).toBe("audio-1");
@@ -91,16 +92,22 @@ describe("ReaderAudioPlayback without UI commits", () => {
     const s = setup([batch], request);
     s.player.start(batch);
     await settle();
+    const staleEnd = s.audio.onended;
     s.audio.onerror?.();
-    expect(s.onState.mock.lastCall![0].browserVoice).toBe(true);
+    expect(s.player.playing).toBe(false);
+    expect(s.invalidate).toHaveBeenCalledWith(batch.rows[0]);
+    expect(s.onState.mock.lastCall![0].browserVoice).toBe(false);
+    expect(s.speak).not.toHaveBeenCalled();
     retrySelectedNarrator(s.player, vi.fn());
     await settle();
+    staleEnd?.();
+    expect(s.player.cursor?.index).toBe(0);
     expect(request).toHaveBeenCalledTimes(2);
     expect(s.audio.src).toBe("fresh-url");
     expect(s.onState.mock.lastCall![0].browserVoice).toBe(false);
   });
 
-  it("retains fallback when the server still refuses Cloud audio without a retry loop", async () => {
+  it("stays paused without speech or a retry loop when Cloud audio remains unavailable", async () => {
     const batch = { page: 0, rows: [row(0)] };
     const request = vi.fn(async (_item: ReaderAudioSentence): Promise<ReaderAudioClip> => ({ fallback: true }));
     const s = setup([batch], request);
@@ -109,9 +116,9 @@ describe("ReaderAudioPlayback without UI commits", () => {
     retrySelectedNarrator(s.player, vi.fn());
     await settle();
     expect(request).toHaveBeenCalledTimes(2);
-    expect(s.speak).toHaveBeenCalledTimes(2);
-    expect(s.onState.mock.lastCall![0].browserVoice).toBe(true);
-    expect(s.player.playing).toBe(true);
+    expect(s.speak).not.toHaveBeenCalled();
+    expect(s.onState.mock.lastCall![0].browserVoice).toBe(false);
+    expect(s.player.playing).toBe(false);
   });
 
   it("starts the next prepared MP3 synchronously on ended across three pages", async () => {
@@ -227,18 +234,52 @@ describe("ReaderAudioPlayback without UI commits", () => {
     expect(audio.src).toBe("audio-1");
   });
 
-  it("continues after a browser fallback and reports speech errors without skipping", async () => {
+  it("does not skip an unavailable clip in the middle of the book", async () => {
     const batch = { page: 0, rows: [row(0), row(1)] };
-    const request = vi.fn(async (): Promise<ReaderAudioClip> => ({ fallback: true }));
+    const s = setup([batch]);
+    s.preload.mockResolvedValueOnce({ fallback: true } as any);
+    s.player.start(batch);
+    await settle();
+    s.request.mockResolvedValueOnce({ fallback: true } as any);
+    s.audio.end();
+    await settle();
+    expect(s.player.playing).toBe(false);
+    expect(s.player.cursor?.index).toBe(1);
+    expect(s.speak).not.toHaveBeenCalled();
+    s.player.resume();
+    await settle();
+    expect(s.audio.src).toBe("audio-1");
+  });
+
+  it("shows the server error and retries a failed request without using speech synthesis", async () => {
+    const batch = { page: 0, rows: [row(0)] };
+    const request = vi.fn(async (item: ReaderAudioSentence) => clip(item))
+      .mockRejectedValueOnce(new Error("이번 달 성우 음성 생성 한도에 도달했습니다."));
     const s = setup([batch], request);
     s.player.start(batch);
     await settle();
-    s.speech()?.end();
-    expect(s.audio.src).toBe("audio-1");
-    s.audio.onerror?.();
-    s.speech()?.error();
     expect(s.player.playing).toBe(false);
-    expect(s.player.cursor?.index).toBe(1);
+    expect(s.onState.mock.lastCall![0].error).toContain("한도");
+    expect(s.speak).not.toHaveBeenCalled();
+    s.player.resume();
+    await settle();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(s.audio.src).toBe("audio-0");
+  });
+
+  it("stops on a rejected MP3 play promise without changing voices", async () => {
+    const batch = { page: 0, rows: [row(0)] };
+    const s = setup([batch]);
+    s.audio.playError = new Error("decode failed");
+    s.player.start(batch);
+    await settle();
+    expect(s.player.playing).toBe(false);
+    expect(s.speak).not.toHaveBeenCalled();
+    expect(s.invalidate).toHaveBeenCalledWith(batch.rows[0]);
+    s.audio.playError = null;
+    s.player.resume();
+    await settle();
+    expect(s.player.playing).toBe(true);
   });
 
   it("keeps paragraph progress events while crossing a page, without restarting the audio", async () => {

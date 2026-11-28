@@ -113,6 +113,7 @@ export const appRouter = router({
         try {
           return await getOrCreateBookSentenceAudio(input);
         } catch (error) {
+          if (error instanceof TRPCError) throw error;
           console.error("Reader audio request failed:", error instanceof Error ? error.message : "unknown error");
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "음성 파일을 준비하지 못했습니다." });
         }
