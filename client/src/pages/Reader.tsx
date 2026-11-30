@@ -43,7 +43,8 @@ import { ReaderAudioPlayback, type ReaderAudioBatch } from "@/lib/readerAudioPla
 import { NativeReaderAudioPlayback, nativeNarrationBridge } from "@/lib/readerNativeAudio";
 import { retrySelectedNarrator } from "@/lib/readerNarratorRetry";
 
-type Theme = "light" | "dark" | "sepia" | "eink";
+import { readReaderPreferences, saveReaderPreferences, type ReaderTheme as Theme } from "@/lib/readerPreferences";
+import { captureReadingAnchor, pageForReadingAnchor, type ReadingAnchor } from "@/lib/readerReadingAnchor";
 
 const THEME_CLASSES = {
   light: "bg-[#fdfbf7] text-gray-900",
@@ -247,19 +248,27 @@ export default function Reader() {
   const [stride, setStride] = useState(0);
   const [containerWidth, setContainerWidth] = useState<number | null>(null);
 
-  const [fontSize, setFontSize] = useState(18);
-  const [lineHeight, setLineHeight] = useState(1.6);
-  const [theme, setTheme] = useState<Theme>("light");
+  const [preferences] = useState(() => readReaderPreferences());
+  const [fontSize, setFontSize] = useState(preferences.fontSize);
+  const [lineHeight, setLineHeight] = useState(preferences.lineHeight);
+  const [theme, setTheme] = useState<Theme>(preferences.theme);
   const [showSettings, setShowSettings] = useState(false);
-  const [readMode, setReadMode] = useState<"page" | "scroll">("page");
+  const [readMode, setReadMode] = useState<"page" | "scroll">(preferences.readMode);
 
   // E-ink 모드에서는 애니메이션 비활성화
   const isEinkMode = theme === "eink";
 
   const [hasRestoredProgress, setHasRestoredProgress] = useState(false);
 
-  const [touchStart, setTouchStart] = useState<number | null>(null);
-  const [touchEnd, setTouchEnd] = useState<number | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickUntil = useRef(0);
+  const pendingReadingAnchor = useRef<ReadingAnchor | null>(null);
+  const captureBeforeResize = useRef(() => {});
+  const measuredSize = useRef("");
+
+  useEffect(() => {
+    saveReaderPreferences({ theme, fontSize, lineHeight, readMode });
+  }, [theme, fontSize, lineHeight, readMode]);
 
   // Offline cache
   const { cacheBook, isBookCached, removeCachedBook, getCachedBook } = useOfflineCache();
@@ -344,7 +353,7 @@ export default function Reader() {
     const margin = clientWidth > 768 ? 48 : 32;
     let availableWidth = clientWidth - margin * 2;
 
-    const isTwoPage = availableWidth > 800;
+    const isTwoPage = !isEinkMode && availableWidth > 800;
     setIsTwoPageMode(isTwoPage);
 
     if (isTwoPage) {
@@ -352,9 +361,13 @@ export default function Reader() {
       availableWidth = colWidth * 2 + GAP_SIZE;
     }
 
-    setDimensions({ width: availableWidth, height: clientHeight });
+    const size = `${availableWidth}:${clientHeight}`;
+    if (measuredSize.current && measuredSize.current !== size) captureBeforeResize.current();
+    measuredSize.current = size;
+    setDimensions(prev => prev.width === availableWidth && prev.height === clientHeight
+      ? prev : { width: availableWidth, height: clientHeight });
     setIsReady(true);
-  }, []);
+  }, [isEinkMode]);
 
   useEffect(() => {
     // Retry measure until containerRef is available (handles early return during bookLoading)
@@ -372,27 +385,28 @@ export default function Reader() {
   }, [measure, isReady]);
 
   useEffect(() => {
-    let lastWidth = window.innerWidth;
+    const container = containerRef.current;
+    if (!container) return;
     let resizeTimer: ReturnType<typeof setTimeout>;
-
+    let previousSize = "";
     const handleResize = () => {
-      const currentWidth = window.innerWidth;
-      if (Math.abs(currentWidth - lastWidth) > 5) {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-          lastWidth = currentWidth;
-          setContainerWidth(null);
-          measure();
-        }, 150);
-      }
+      const rect = container.getBoundingClientRect();
+      const size = `${Math.floor(rect.width)}:${Math.floor(rect.height)}`;
+      if (size === previousSize) return;
+      previousSize = size;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(measure, 100);
     };
-
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
+    observer?.observe(container);
     window.addEventListener("resize", handleResize);
+    handleResize();
     return () => {
+      observer?.disconnect();
       window.removeEventListener("resize", handleResize);
       clearTimeout(resizeTimer);
     };
-  }, [measure]);
+  }, [measure, isReady, readMode, isContentLoading]);
 
   // Column dimensions - strictly within viewport
   const columnDimensions = useMemo(() => {
@@ -413,7 +427,7 @@ export default function Reader() {
   // Reset containerWidth when layout changes
   useEffect(() => {
     setContainerWidth(null);
-  }, [dimensions, fontSize, lineHeight, lines, isTwoPageMode]);
+  }, [dimensions, fontSize, lineHeight, lines, isTwoPageMode, isEinkMode, readMode]);
 
   // Calculate columns and pages
   useEffect(() => {
@@ -449,7 +463,14 @@ export default function Reader() {
         const pages = Math.ceil(estimatedColumns / columnsPerView);
         setTotalPages(Math.max(1, pages));
 
-        setCurrentPage((prev) => Math.min(prev, Math.max(0, pages - 1)));
+        // Wait for the final column width before restoring a text position.
+        if (containerWidth !== null && pendingReadingAnchor.current) {
+          const page = pageForReadingAnchor(contentRef.current, pendingReadingAnchor.current, finalStride);
+          pendingReadingAnchor.current = null;
+          if (page !== null) setCurrentPage(Math.min(page, Math.max(0, pages - 1)));
+        } else {
+          setCurrentPage((prev) => Math.min(prev, Math.max(0, pages - 1)));
+        }
       }
     }, 100);
 
@@ -465,6 +486,7 @@ export default function Reader() {
     fontSize,
     lineHeight,
     readMode,
+    isEinkMode,
   ]);
 
   // Save progress on page change
@@ -522,6 +544,21 @@ export default function Reader() {
       } catch { /* Storage can be disabled; narration must continue. */ }
     },
   ), []);
+
+  const preserveReadingPosition = useCallback(() => {
+    if (readMode !== "page" || (audioActiveSentenceId !== null && audioPosition.following)) return;
+    if (!pendingReadingAnchor.current) {
+      pendingReadingAnchor.current = captureReadingAnchor(contentRef.current, currentPage, stride);
+    }
+  }, [readMode, currentPage, stride, audioActiveSentenceId, audioPosition]);
+  captureBeforeResize.current = preserveReadingPosition;
+
+  const changeTheme = (next: Theme) => {
+    if (next === theme) return;
+    if ((next === "eink") !== isEinkMode) preserveReadingPosition();
+    if (next === "eink") { setReadMode("page"); setIsTwoPageMode(false); }
+    setTheme(next);
+  };
 
   // CSS columns move the text, not the audio. Remeasure the active clip after
   // each layout commit, including paused audio, without restarting playback.
@@ -716,13 +753,13 @@ export default function Reader() {
           key={sentence.id}
           data-audio-sentence-id={sentence.id}
           data-audio-text={cleanReaderAudioText(sentence.text)}
-          onClick={() => startAudioFromSentence(sentence.id)}
-          className="relative z-20 cursor-pointer rounded-sm transition-colors"
-          style={audioActiveSentenceId === sentence.id ? { backgroundColor: "#fde047", color: "#111827", boxShadow: "0 0 0 2px #fde047" } : undefined}
+          onClick={isEinkMode ? undefined : () => startAudioFromSentence(sentence.id)}
+          className={`relative rounded-sm ${isEinkMode ? "" : "z-20 cursor-pointer transition-colors"}`}
+          style={audioActiveSentenceId === sentence.id ? (isEinkMode ? { textDecoration: "underline", textUnderlineOffset: "0.2em" } : { backgroundColor: "#fde047", color: "#111827", boxShadow: "0 0 0 2px #fde047" }) : undefined}
         >{sentence.displayText}</span>
       )) ?? line}
     </p>
-  ), [displaySentences, startAudioFromSentence, audioActiveSentenceId]);
+  ), [displaySentences, startAudioFromSentence, audioActiveSentenceId, isEinkMode]);
 
   // Only the initial user-selected page needs a layout commit. All subsequent
   // clips/pages advance directly inside the controller's media event handlers.
@@ -756,13 +793,22 @@ export default function Reader() {
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") nextPage();
-      if (e.key === "ArrowLeft") prevPage();
-      if (e.key === "Escape") navigate("/");
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (e.key === "Escape") {
+        if (showSettings || showToc || showStudyMaterial) {
+          setShowSettings(false); setShowToc(false); setShowStudyMaterial(false);
+        } else navigate("/");
+        return;
+      }
+      if (readMode !== "page" || showSettings || showToc || showStudyMaterial ||
+          target?.closest("input, select, textarea, button, a, [contenteditable='true']")) return;
+      if (["ArrowRight", "PageDown"].includes(e.key)) { e.preventDefault(); nextPage(); }
+      if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); prevPage(); }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [nextPage, prevPage, navigate]);
+  }, [nextPage, prevPage, navigate, readMode, showSettings, showToc, showStudyMaterial]);
 
   // 차례 항목 클릭 시 정확한 페이지로 이동하는 함수
   const navigateToTocItem = useCallback((tocIdx: number) => {
@@ -820,30 +866,22 @@ export default function Reader() {
     utils,
   ]);
 
-  // Touch swipe
-  const minSwipeDistance = 50;
-
+  // Keep gestures out of React state; a swipe must not also click a sentence.
   const onTouchStart = useCallback((e: React.TouchEvent) => {
-    setTouchEnd(null);
-    setTouchStart(e.targetTouches[0].clientX);
+    const touch = e.touches.length === 1 ? e.touches[0] : null;
+    touchStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
   }, []);
 
-  const onTouchMove = useCallback((e: React.TouchEvent) => {
-    setTouchEnd(e.targetTouches[0].clientX);
-  }, []);
-
-  const onTouchEnd = useCallback(() => {
-    if (!touchStart || !touchEnd) return;
-    const distance = touchStart - touchEnd;
-    const isLeftSwipe = distance > minSwipeDistance;
-    const isRightSwipe = distance < -minSwipeDistance;
-
-    if (isLeftSwipe) {
-      nextPage();
-    } else if (isRightSwipe) {
-      prevPage();
-    }
-  }, [touchStart, touchEnd, nextPage, prevPage]);
+  const onTouchEnd = useCallback((e: React.TouchEvent) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    const end = e.changedTouches[0];
+    if (!start || !end) return;
+    const dx = start.x - end.clientX, dy = start.y - end.clientY;
+    if (Math.abs(dx) < 50 || Math.abs(dx) <= Math.abs(dy) * 1.5) return;
+    suppressClickUntil.current = Date.now() + 500;
+    if (dx > 0) nextPage(); else prevPage();
+  }, [nextPage, prevPage]);
 
   const onClose = useCallback(() => {
     navigate("/");
@@ -851,8 +889,8 @@ export default function Reader() {
 
   if (bookLoading) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#fdfbf7]">
-        <Loader2 className="w-10 h-10 animate-spin text-amber-500" />
+      <div className={`fixed inset-0 z-50 flex items-center justify-center ${THEME_CLASSES[theme]}`}>
+        <p role="status">도서를 불러오는 중…</p>
       </div>
     );
   }
@@ -877,18 +915,20 @@ export default function Reader() {
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col h-screen transition-colors duration-300 ${THEME_CLASSES[theme]}`}
+      data-reader-theme={theme}
+      className={`reader-shell fixed inset-0 z-50 flex flex-col ${isEinkMode ? "reader-eink" : "transition-colors duration-300"} ${THEME_CLASSES[theme]}`}
     >
       {/* Header */}
       <header
-        className={`flex justify-between items-center px-4 md:px-6 h-14 border-b ${
+        className={`reader-header shrink-0 flex flex-wrap justify-between items-center gap-x-2 px-2 md:px-6 min-h-14 border-b ${
           theme === "dark"
             ? "border-gray-800 bg-gray-900/90"
             : "border-gray-200 bg-white/80"
         } backdrop-blur-md z-20`}
       >
-        <div className="flex items-center gap-3">
+        <div className="reader-title flex min-w-0 flex-1 items-center gap-1">
           <button
+            aria-label="책 목록으로"
             onClick={onClose}
             className="p-2 hover:bg-black/5 rounded-full transition-colors"
           >
@@ -899,7 +939,7 @@ export default function Reader() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="reader-toolbar flex flex-wrap items-center justify-end gap-1">
           <button
             onClick={toggleAudioPlayback}
             className={`p-2 hover:bg-black/5 rounded-full transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
@@ -928,6 +968,8 @@ export default function Reader() {
           )}
           {user && (
             <button
+              aria-label={isCurrentPageBookmarked ? "북마크 해제" : "북마크 추가"}
+              aria-pressed={isCurrentPageBookmarked}
               onClick={toggleBookmark}
               className={`p-2 hover:bg-black/5 rounded-full ${
                 isCurrentPageBookmarked ? "text-amber-500" : ""
@@ -958,6 +1000,7 @@ export default function Reader() {
           </button>
           <button
             onClick={() => { setShowSettings(!showSettings); setShowToc(false); setShowStudyMaterial(false); }}
+            aria-label="읽기 설정" aria-expanded={showSettings} aria-controls="reader-settings"
             className="p-2 hover:bg-black/5 rounded-full"
           >
             <Settings className="w-5 h-5" />
@@ -992,10 +1035,11 @@ export default function Reader() {
       <AnimatePresence>
         {showToc && (
           <motion.div
-            initial={{ opacity: 0, x: -20 }}
+            initial={isEinkMode ? false : { opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            className={`absolute top-16 left-4 p-5 rounded-xl shadow-2xl border z-30 w-72 max-h-[70vh] overflow-y-auto ${
+            exit={isEinkMode ? { opacity: 1, x: 0 } : { opacity: 0, x: -20 }}
+            transition={isEinkMode ? { duration: 0 } : undefined}
+            className={`absolute top-16 left-4 reader-panel p-5 rounded-xl shadow-2xl border z-30 w-72 max-h-[70vh] overflow-y-auto ${
               theme === "dark"
                 ? "bg-gray-800 border-gray-700 text-gray-100"
                 : "bg-white border-gray-100 text-gray-900"
@@ -1033,10 +1077,11 @@ export default function Reader() {
       <AnimatePresence>
         {showStudyMaterial && (
           <motion.div
-            initial={{ opacity: 0, x: -20 }}
+            initial={isEinkMode ? false : { opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            className={`absolute top-16 left-4 p-5 rounded-xl shadow-2xl border z-30 w-80 max-h-[70vh] overflow-y-auto ${
+            exit={isEinkMode ? { opacity: 1, x: 0 } : { opacity: 0, x: -20 }}
+            transition={isEinkMode ? { duration: 0 } : undefined}
+            className={`absolute top-16 left-4 reader-panel p-5 rounded-xl shadow-2xl border z-30 w-80 max-h-[70vh] overflow-y-auto ${
               theme === "dark"
                 ? "bg-gray-800 border-gray-700 text-gray-100"
                 : "bg-white border-gray-100 text-gray-900"
@@ -1059,15 +1104,21 @@ export default function Reader() {
       <AnimatePresence>
         {showSettings && (
           <motion.div
-            initial={{ opacity: 0, y: -20 }}
+            id="reader-settings" role="region" aria-label="읽기 설정"
+            initial={isEinkMode ? false : { opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className={`absolute top-16 right-4 p-5 rounded-xl shadow-2xl border z-30 w-80 max-h-[70vh] overflow-y-auto ${
+            exit={isEinkMode ? { opacity: 1, y: 0 } : { opacity: 0, y: -20 }}
+            transition={isEinkMode ? { duration: 0 } : undefined}
+            className={`absolute top-16 right-4 reader-panel p-5 rounded-xl shadow-2xl border z-30 w-80 max-h-[70vh] overflow-y-auto ${
               theme === "dark"
                 ? "bg-gray-800 border-gray-700"
                 : "bg-white border-gray-100"
             }`}
           >
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-bold">읽기 설정</h2>
+              <button aria-label="읽기 설정 닫기" onClick={() => setShowSettings(false)} className="p-2"><X className="h-5 w-5" /></button>
+            </div>
             <div className="space-y-6">
               <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-current/20 px-4 py-3 text-sm font-medium" onClick={() => { pauseAudio(); navigate(`/community/new?book=${bookId}`); }}>
                 <MessageSquare className="h-4 w-4" />이 책 문의하기
@@ -1077,9 +1128,18 @@ export default function Reader() {
                 <p className="text-xs font-bold mb-3 opacity-60 uppercase tracking-wider">
                   테마
                 </p>
-                <div className="grid grid-cols-4 gap-2">
+                <button type="button" onClick={() => changeTheme(isEinkMode ? "light" : "eink")}
+                  aria-pressed={isEinkMode}
+                  className="reader-eink-option mb-3 flex w-full items-center gap-3 rounded-lg border border-current p-3 text-left">
+                  <BookOpen className="h-5 w-5 shrink-0" />
+                  <span className="flex-1"><strong className="block text-sm">이북 단말기</strong><span className="block text-xs mt-1">흰 배경 · 검은 글씨 · 움직임 없이 페이지 넘김</span></span>
+                  {isEinkMode && <Check aria-label="선택됨" className="h-5 w-5" />}
+                </button>
+                <p className="mb-3 text-xs">선택한 화면과 글자 설정은 이 기기에 저장됩니다.</p>
+                <div className="grid grid-cols-3 gap-2">
                   <button
-                    onClick={() => setTheme("light")}
+                    aria-pressed={theme === "light"}
+                    onClick={() => changeTheme("light")}
                     className={`p-3 rounded-lg border transition-all ${
                       theme === "light"
                         ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500"
@@ -1090,7 +1150,8 @@ export default function Reader() {
                     <span className="text-[10px]">라이트</span>
                   </button>
                   <button
-                    onClick={() => setTheme("sepia")}
+                    aria-pressed={theme === "sepia"}
+                    onClick={() => changeTheme("sepia")}
                     className={`p-3 rounded-lg border transition-all ${
                       theme === "sepia"
                         ? "border-amber-500 bg-[#f4ecd8] ring-1 ring-amber-500"
@@ -1101,7 +1162,8 @@ export default function Reader() {
                     <span className="text-[10px]">세피아</span>
                   </button>
                   <button
-                    onClick={() => setTheme("dark")}
+                    aria-pressed={theme === "dark"}
+                    onClick={() => changeTheme("dark")}
                     className={`p-3 rounded-lg border transition-all ${
                       theme === "dark"
                         ? "border-amber-500 bg-gray-700 text-white ring-1 ring-amber-500"
@@ -1111,17 +1173,7 @@ export default function Reader() {
                     <Moon className="w-4 h-4" />
                     <span className="text-[10px]">다크</span>
                   </button>
-                  <button
-                    onClick={() => setTheme("eink")}
-                    className={`p-3 rounded-lg border transition-all ${
-                      theme === "eink"
-                        ? "border-gray-900 bg-white ring-1 ring-gray-900"
-                        : "border-gray-200 hover:bg-gray-50"
-                    } flex flex-col items-center gap-1`}
-                  >
-                    <span className="w-4 h-4 flex items-center justify-center text-xs font-bold">E</span>
-                    <span className="text-[10px]">E-ink</span>
-                  </button>
+
                 </div>
               </div>
 
@@ -1132,6 +1184,7 @@ export default function Reader() {
                 </p>
                 <div className="flex gap-2 p-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
                   <button
+                    aria-pressed={readMode === "page"}
                     onClick={() => setReadMode("page")}
                     className={`flex-1 py-2 rounded-md text-xs font-medium flex items-center justify-center gap-1 transition-all ${
                       readMode === "page"
@@ -1142,7 +1195,9 @@ export default function Reader() {
                     <ChevronLeft className="w-3 h-3" />페이지 넘김<ChevronRight className="w-3 h-3" />
                   </button>
                   <button
-                    onClick={() => setReadMode("scroll")}
+                    disabled={isEinkMode}
+                    aria-pressed={readMode === "scroll"}
+                    onClick={() => { pendingReadingAnchor.current = null; setReadMode("scroll"); }}
                     className={`flex-1 py-2 rounded-md text-xs font-medium flex items-center justify-center gap-1 transition-all ${
                       readMode === "scroll"
                         ? "bg-white dark:bg-gray-600 shadow-sm text-amber-600"
@@ -1152,6 +1207,7 @@ export default function Reader() {
                     ↕ 스크롤
                   </button>
                 </div>
+                {isEinkMode && <p className="mt-2 text-xs">단말기 모드에서는 페이지를 넘겨 읽습니다. 본문 양옆이나 아래 버튼을 누르세요. 음성은 위쪽 듣기 버튼으로 시작합니다.</p>}
               </div>
 
               {/* Audio playback */}
@@ -1213,7 +1269,8 @@ export default function Reader() {
                 </div>
                 <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700/50 p-3 rounded-lg">
                   <button
-                    onClick={() => setFontSize((s) => Math.max(12, s - 2))}
+                    disabled={fontSize <= 12}
+                    onClick={() => { preserveReadingPosition(); setFontSize((s) => Math.max(12, s - 2)); }}
                     className="p-2 rounded-md bg-white dark:bg-gray-600 shadow-sm hover:bg-gray-100 transition-colors"
                     aria-label="글자 작게"
                   >
@@ -1225,11 +1282,13 @@ export default function Reader() {
                     max="32"
                     step="1"
                     value={fontSize}
-                    onChange={(e) => setFontSize(Number(e.target.value))}
+                    aria-label="글자 크기"
+                    onChange={(e) => { preserveReadingPosition(); setFontSize(Number(e.target.value)); }}
                     className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-amber-500"
                   />
                   <button
-                    onClick={() => setFontSize((s) => Math.min(32, s + 2))}
+                    disabled={fontSize >= 32}
+                    onClick={() => { preserveReadingPosition(); setFontSize((s) => Math.min(32, s + 2)); }}
                     className="p-2 rounded-md bg-white dark:bg-gray-600 shadow-sm hover:bg-gray-100 transition-colors"
                     aria-label="글자 크게"
                   >
@@ -1256,7 +1315,8 @@ export default function Reader() {
                     max="2.4"
                     step="0.1"
                     value={lineHeight}
-                    onChange={(e) => setLineHeight(Number(e.target.value))}
+                    aria-label="줄 간격"
+                    onChange={(e) => { preserveReadingPosition(); setLineHeight(Number(e.target.value)); }}
                     className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-amber-500"
                   />
                   <span className="text-xs opacity-80">넓게</span>
@@ -1264,13 +1324,14 @@ export default function Reader() {
               </div>
 
               {/* View Mode - only show on larger screens */}
-              <div className="hidden md:block">
+              <div className={isEinkMode ? "hidden" : "hidden md:block"}>
                 <p className="text-xs font-bold mb-3 opacity-60 uppercase tracking-wider">
                   보기 모드
                 </p>
                 <div className="flex gap-2 p-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
                   <button
-                    onClick={() => setIsTwoPageMode(false)}
+                    disabled={!isTwoPageMode}
+                    onClick={() => { preserveReadingPosition(); setIsTwoPageMode(false); }}
                     className={`flex-1 py-2 rounded-md text-xs font-medium flex items-center justify-center gap-1 transition-all ${
                       !isTwoPageMode
                         ? "bg-white dark:bg-gray-600 shadow-sm text-amber-600"
@@ -1280,7 +1341,8 @@ export default function Reader() {
                     <Smartphone className="w-3 h-3" />한 페이지
                   </button>
                   <button
-                    onClick={() => setIsTwoPageMode(true)}
+                    disabled={isTwoPageMode}
+                    onClick={() => { preserveReadingPosition(); setIsTwoPageMode(true); }}
                     className={`flex-1 py-2 rounded-md text-xs font-medium flex items-center justify-center gap-1 transition-all ${
                       isTwoPageMode
                         ? "bg-white dark:bg-gray-600 shadow-sm text-amber-600"
@@ -1297,7 +1359,7 @@ export default function Reader() {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <main className="flex-1 relative w-full h-full overflow-hidden flex items-center justify-center">
+      <main className="flex-1 min-h-0 relative w-full overflow-hidden flex items-center justify-center">
         {!isFullyReady && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-inherit">
             <Loader2 className={`w-10 h-10 ${isEinkMode ? '' : 'animate-spin'} text-amber-500`} />
@@ -1345,19 +1407,22 @@ export default function Reader() {
               paddingBottom: isTwoPageMode ? "40px" : "20px",
             }}
             onTouchStart={onTouchStart}
-            onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
+            onTouchCancel={() => { touchStart.current = null; }}
+            onClickCapture={(event) => {
+              if (Date.now() < suppressClickUntil.current) { event.preventDefault(); event.stopPropagation(); }
+            }}
           >
             {/* 좌우 터치 영역 (페이지 넘김) */}
             <div
               className="absolute inset-y-0 left-0 w-1/3 z-10 cursor-pointer"
               onClick={prevPage}
-              aria-label="이전 페이지"
+              aria-hidden="true"
             />
             <div
               className="absolute inset-y-0 right-0 w-1/3 z-10 cursor-pointer"
               onClick={nextPage}
-              aria-label="다음 페이지"
+              aria-hidden="true"
             />
 
             {/* Viewport mask */}
@@ -1455,48 +1520,50 @@ export default function Reader() {
 
       {/* Footer */}
       <footer
-        className={`flex flex-col justify-center px-4 md:px-6 min-h-14 py-1 border-t ${
+        className={`reader-footer shrink-0 flex flex-col justify-center px-4 md:px-6 min-h-14 py-1 border-t ${
           theme === "dark" ? "border-gray-800" : "border-gray-100"
         } z-20 bg-inherit`}
       >
-        <div className="flex justify-between items-center max-w-[1200px] mx-auto w-full">
+        {readMode === "page" ? <div className="flex justify-between items-center max-w-[1200px] mx-auto w-full">
           <div className="flex-1 mr-6 hidden md:block">
             <div className="w-full bg-gray-200/50 h-1 rounded-full overflow-hidden">
               <motion.div
                 className={`h-full ${
                   theme === "dark" ? "bg-gray-500" : "bg-gray-800"
                 }`}
-                initial={{ width: 0 }}
+                initial={isEinkMode ? false : { width: 0 }}
                 animate={{
                   width: `${((currentPage + 1) / totalPages) * 100}%`,
                 }}
-                transition={{ duration: 0.3 }}
+                transition={{ duration: isEinkMode ? 0 : 0.3 }}
               />
             </div>
           </div>
 
           <div className="flex items-center gap-4 mx-auto md:mx-0">
             <button
+              aria-label="이전 페이지"
               onClick={prevPage}
               disabled={currentPage === 0}
-              className="p-2 disabled:opacity-30 hover:text-amber-600 transition-colors"
+              className="flex items-center gap-1 p-2 disabled:opacity-30 hover:text-amber-600 transition-colors"
             >
-              <ChevronLeft className="w-5 h-5" />
+              <ChevronLeft className="w-5 h-5" />{isEinkMode && <span>이전</span>}
             </button>
 
-            <span className="font-mono text-xs font-medium min-w-[60px] text-center">
+            <span aria-label="현재 페이지" className="font-mono text-sm font-medium min-w-[80px] text-center">
               {`${currentPage + 1} / ${totalPages}`}
             </span>
 
             <button
+              aria-label="다음 페이지"
               onClick={nextPage}
               disabled={currentPage >= totalPages - 1}
-              className="p-2 disabled:opacity-30 hover:text-amber-600 transition-colors"
+              className="flex items-center gap-1 p-2 disabled:opacity-30 hover:text-amber-600 transition-colors"
             >
-              <ChevronRight className="w-5 h-5" />
+              {isEinkMode && <span>다음</span>}<ChevronRight className="w-5 h-5" />
             </button>
           </div>
-        </div>
+        </div> : <p className="text-center text-sm">스크롤로 읽는 중</p>}
       </footer>
     </div>
   );
