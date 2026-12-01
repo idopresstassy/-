@@ -1,3 +1,4 @@
+import { browserUuid } from "@/lib/browserUuid";
 import { createClient } from "@supabase/supabase-js";
 import { supabase, supabaseUrl, supabasePublicKey } from "./supabase";
 import { loginReturn } from "./authNavigation";
@@ -68,7 +69,7 @@ export async function googleLoginEnabled(
 export async function startGoogleLogin(next: string) {
   if (isEmbeddedBrowser(navigator.userAgent) && !window.MyeongjakAuth)
     throw new Error("embedded_browser");
-  const attempt = crypto.randomUUID();
+  const attempt = browserUuid();
   const redirect = new URL(
     window.MyeongjakAuth
       ? NATIVE_CALLBACK

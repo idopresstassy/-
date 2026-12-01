@@ -18,3 +18,21 @@
 - 브라우저 화면 검사는 실행 환경의 사용량 한도로 진행하지 못함. 실제 단말기 검사는 미실시.
 
 배포 후 기기 확인: 책 열기 → 단말기 모드 선택 → 여러 페이지 넘기기 → 글자 크기/줄 간격 변경 → 가로/세로 전환 → 다시 열어 설정 확인. 기존 음성 재생 및 일시정지도 확인한다.
+
+## Older browser compatibility
+
+Older LUNA X browser builds may discard Tailwind 4's native CSS layers entirely,
+leaving the logo at its natural size and all controls in plain document flow.
+Production builds also generate a hashed Tailwind 3 compatibility stylesheet.
+An early feature check loads it only when cascade layers or modern CSS colors
+are unavailable; it does not switch the whole site to a different theme. Its
+brand colors/fonts and custom reader rules come from `client/src/index.css`,
+while utility classes are scanned from the same client sources on every build.
+The legacy asset is emitted directly so Vite's modern CSS processing cannot
+reintroduce native layers. Layout/color compilation is checked by tests.
+
+Reader height falls back to `100vh`; UUIDs use secure `getRandomValues` when
+`randomUUID` is missing. Reader audio helpers do not require `Array.at`.
+Actual device rendering still needs confirmation on the user's LUNA X. This
+compatibility path does not promise every optional control in very old browsers
+(for example, selectors using `:has`) or background audio while asleep.

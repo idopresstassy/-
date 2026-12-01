@@ -1,3 +1,4 @@
+import { browserUuid } from "@/lib/browserUuid";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { useRoute, useLocation } from "wouter";
@@ -90,7 +91,7 @@ export default function Reader() {
     const viewerKey = "book_reader_id";
     let viewerId = localStorage.getItem(viewerKey);
     if (!viewerId) {
-      viewerId = crypto.randomUUID();
+      viewerId = browserUuid();
       localStorage.setItem(viewerKey, viewerId);
     }
 
@@ -594,7 +595,7 @@ export default function Reader() {
       request: (row) => audioRuntimeRef.current.requestReaderAudio(row),
       preload: (row) => audioRuntimeRef.current.prepareReaderAudio(row),
       nextBatch: (batch: ReaderAudioBatch) => {
-        const lastId = batch.rows.at(-1)?.id;
+        const lastId = batch.rows.slice(-1)[0]?.id;
         if (lastId === undefined) return null;
         const rows = collectFollowingAudioSentences(contentRef.current, audioRuntimeRef.current.stride, lastId);
         return rows.length ? { page: rows[0].pageNumber - 1, rows } : null;
