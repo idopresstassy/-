@@ -62,16 +62,16 @@ export default function Reader() {
   const { user, loading: authLoading } = useAuth();
 
   // Fetch book data
-  const { data: book, isLoading: bookLoading } = trpc.books.getById.useQuery(
+  const { data: book, isLoading: bookLoading, error: bookError, refetch: refetchBook } = trpc.books.getById.useQuery(
     { id: bookId },
-    { enabled: bookId > 0 }
+    { enabled: bookId > 0, retry: false, trpc: { abortOnUnmount: true } }
   );
 
   // Fetch Google Drive content if available
-  const { data: gdriveData, isLoading: gdriveLoading } =
+  const { data: gdriveData, isLoading: gdriveLoading, error: gdriveError, refetch: refetchDrive } =
     trpc.books.fetchGoogleDriveContent.useQuery(
       { url: book?.googleDriveUrl || "" },
-      { enabled: !!book?.googleDriveUrl }
+      { enabled: !!book?.googleDriveUrl, retry: false, trpc: { abortOnUnmount: true } }
     );
 
   // Reading progress
@@ -121,6 +121,10 @@ export default function Reader() {
   const addBookmarkMutation = trpc.bookmarks.add.useMutation();
   const removeBookmarkMutation = trpc.bookmarks.remove.useMutation();
   const utils = trpc.useUtils();
+
+  useEffect(() => {
+    if (user?.role === "admin") void refetchBook();
+  }, [user?.id, user?.role, refetchBook]);
 
   // Determine content (offline fallback handled below after useOfflineCache)
   const [offlineBook, setOfflineBook] = useState<{ content: string; title: string; author: string } | null>(null);
@@ -890,8 +894,9 @@ export default function Reader() {
 
   if (bookLoading) {
     return (
-      <div className={`fixed inset-0 z-50 flex items-center justify-center ${THEME_CLASSES[theme]}`}>
+      <div className={`fixed inset-0 z-50 flex flex-col gap-5 items-center justify-center ${THEME_CLASSES[theme]}`}>
         <p role="status">도서를 불러오는 중…</p>
+        <button onClick={onClose} className="min-h-11 px-4 border rounded">책 목록으로 돌아가기</button>
       </div>
     );
   }
@@ -899,7 +904,8 @@ export default function Reader() {
   if (!book && !offlineBook) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#fdfbf7] gap-4">
-        <p className="text-lg">도서를 찾을 수 없습니다.</p>
+        <p role="alert" className="text-lg text-center px-5">{bookError && bookError.data?.code !== "NOT_FOUND" ? "도서를 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요." : "도서를 찾을 수 없습니다."}</p>
+        <button onClick={() => void refetchBook()} className="min-h-11 px-5 border rounded">다시 불러오기</button>
         <button
           onClick={() => navigate("/")}
           className="flex items-center gap-2 text-amber-600 hover:underline"
@@ -907,6 +913,16 @@ export default function Reader() {
           <ArrowLeft className="w-4 h-4" />
           목록으로 돌아가기
         </button>
+      </div>
+    );
+  }
+
+  if (gdriveError && !content) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-white text-black gap-5 p-5">
+        <p role="alert">책 본문을 불러오지 못했습니다.</p>
+        <button onClick={() => void refetchDrive()} className="min-h-11 px-5 border rounded">다시 불러오기</button>
+        <button onClick={onClose} className="min-h-11 px-5 border rounded">책 목록으로 돌아가기</button>
       </div>
     );
   }

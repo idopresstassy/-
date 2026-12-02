@@ -2,9 +2,9 @@ import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from '@shared/const';
 import { registerServiceWorker } from "@/hooks/useOfflineCache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { httpBatchLink, TRPCClientError } from "@trpc/client";
+import { TRPCClientError } from "@trpc/client";
+import { createApiLinks } from "@/lib/apiTransport";
 import { createRoot } from "react-dom/client";
-import superjson from "superjson";
 import App from "./App";
 import { getLoginUrl } from "./const";
 import { supabase } from "./lib/supabase";
@@ -56,22 +56,7 @@ queryClient.getMutationCache().subscribe(event => {
 });
 
 const trpcClient = trpc.createClient({
-  links: [
-    httpBatchLink({
-      url: "/api/trpc",
-      transformer: superjson,
-      async headers() {
-        const { data } = await supabase.auth.getSession();
-        return data.session ? { authorization: `Bearer ${data.session.access_token}` } : {};
-      },
-      fetch(input, init) {
-        return globalThis.fetch(input, {
-          ...(init ?? {}),
-          credentials: "include",
-        });
-      },
-    }),
-  ],
+  links: createApiLinks(() => supabase.auth.getSession()),
 });
 
 // Register Service Worker for offline caching
