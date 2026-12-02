@@ -36,3 +36,19 @@ Reader height falls back to `100vh`; UUIDs use secure `getRandomValues` when
 Actual device rendering still needs confirmation on the user's LUNA X. This
 compatibility path does not promise every optional control in very old browsers
 (for example, selectors using `:has`) or background audio while asleep.
+
+## Loading recovery
+
+Public catalog, book, Drive-content and donation reads use independent requests.
+An available login token is retained, but public reads continue as a guest if
+session initialization fails or takes more than one second. Server publication
+and administrator checks still apply. Private requests fail if session lookup
+does not complete within ten seconds; they never silently fall back to a guest.
+An administrator whose session arrives late re-fetches the current book.
+
+Public API requests time out after thirty seconds, including a stalled response
+body. The reader offers retry/back controls; the catalog retries only once before
+its existing recovery screen. Audio-generation and write-request network timing
+is unchanged. Tests exercise pending authentication, independent requests,
+download stalls, and slow audio generation. Desktop browser loading is checked;
+the user's LUNA X still needs a device check after deployment.

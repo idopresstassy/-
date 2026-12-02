@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { booksQueryOptions, getBookCountLabel, shouldShowEmptyBooks } from "./booksQueryPolicy";
 
 describe("booksQueryPolicy", () => {
-  it("retries a delayed book-list request three times", () => {
-    expect(booksQueryOptions.retry).toBe(3);
+  it("retries a delayed book-list request once before showing recovery controls", () => {
+    expect(booksQueryOptions.retry).toBe(1);
     expect(booksQueryOptions.retryDelay(0)).toBe(1000);
     expect(booksQueryOptions.retryDelay(3)).toBe(8000);
   });
