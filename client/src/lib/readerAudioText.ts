@@ -247,7 +247,7 @@ export function measureReaderAudioLayout(
     const firstPage = Math.floor(Math.max(0, span.getBoundingClientRect().left - rootLeft) / stride);
     const from = start / spoken.length, to = end / spoken.length;
     return {
-      pageIndex: full.filter((entry) => entry.progress <= from).at(-1)?.pageIndex ?? firstPage,
+      pageIndex: full.filter((entry) => entry.progress <= from).slice(-1)[0]?.pageIndex ?? firstPage,
       pageTransitions: full.filter((entry) => entry.progress > from && entry.progress < to)
         .map((entry) => ({ pageIndex: entry.pageIndex, progress: (entry.progress - from) / (to - from) })),
     };

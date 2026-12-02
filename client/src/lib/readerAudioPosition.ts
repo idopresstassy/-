@@ -27,7 +27,7 @@ export class ReaderAudioPosition {
       if (layout) this.layouts.set(row, layout);
     }
     if (!layout) return;
-    const page = layout.pageTransitions.filter((entry) => progress >= entry.progress).at(-1)?.pageIndex
+    const page = layout.pageTransitions.filter((entry) => progress >= entry.progress).slice(-1)[0]?.pageIndex
       ?? layout.pageIndex;
     this.onPage(row, page);
   }
