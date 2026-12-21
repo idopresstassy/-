@@ -7,7 +7,8 @@ import { getSupabaseAdmin } from "./supabase";
 
 const MAX_BOOK_BYTES = 2_000_000;
 const MIN_BOOK_CHARS = 200;
-export const MAX_PILOT_BOOKS = 50;
+export const MAX_PILOT_BOOKS = 750;
+export const BOOK_SYNC_BATCH_SIZE = 40;
 // Fetch at most three Google Docs simultaneously to avoid bursts and slow 50-book scans.
 export const BOOK_SYNC_CONCURRENCY = 3;
 export const BOOK_SYNC_INTERVAL_MS = 5 * 60 * 1000;
@@ -84,7 +85,7 @@ export async function listBookSyncPilot() {
     .select("book_id,source_doc_id,enabled,last_hash,last_status,last_checked_at,last_synced_at,last_error,last_chars")
     .order("book_id", { ascending: true }).limit(MAX_PILOT_BOOKS + 1);
   if (error) throw error;
-  if ((rows?.length ?? 0) > MAX_PILOT_BOOKS) throw new Error("시험 대상이 50권을 초과했습니다.");
+  if ((rows?.length ?? 0) > MAX_PILOT_BOOKS) throw new Error("등록된 동기화 도서가 허용 한도를 초과했습니다.");
   const ids = (rows ?? []).map(x => x.book_id);
   const { data: books, error: booksError } = ids.length
     ? await db.from("books").select("id,title,author,source_url").in("id", ids)
@@ -179,8 +180,17 @@ export async function syncPilotBooks() {
   if (active) return { running: true, results: [] as BookSyncResult[] };
   active = true;
   try {
-    const pilot = await listBookSyncPilot();
-    const targets = pilot.filter(row => row.enabled);
+    // Pending documents (NULL checked timestamp) are imported first.
+    // Once all are checked, oldest checks rotate across the catalog.
+    const { data: due, error: dueError } = await getSupabaseAdmin()
+      .from("book_sync_state")
+      .select("book_id")
+      .eq("enabled", true)
+      .order("last_checked_at", { ascending: true, nullsFirst: true })
+      .order("book_id", { ascending: true })
+      .limit(BOOK_SYNC_BATCH_SIZE);
+    if (dueError) throw dueError;
+    const targets = (due ?? []).map(row => ({ bookId: Number(row.book_id) }));
     const results: BookSyncResult[] = new Array(targets.length);
     // Bounded concurrency; keep the output in stable book order.
     let cursor = 0;
@@ -211,7 +221,7 @@ export function startBookSyncScheduler() {
     console.info("[book-sync] five-minute scheduler disabled");
     return;
   }
-  console.info("[book-sync] 50-book pilot enabled; interval=5min; workers=" + BOOK_SYNC_CONCURRENCY);
+  console.info("[book-sync] 40-book rotating batches enabled; interval=5min; workers=" + BOOK_SYNC_CONCURRENCY);
   const run = () => {
     void syncPilotBooks().then(result => {
       const counts: Record<string, number> = {};
