@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from "./supabase";
+import { fetchAllStatisticsRows, summarizeVisits, visitorWindowStartUtc, type VisitEvent } from "./adminVisitorStats";
 import { TRPCError } from "@trpc/server";
 import type { CreativeManuscript, CreativeManuscriptTarget, CreativeManuscriptUpdate } from "../shared/creativeEditing";
 
@@ -224,15 +225,59 @@ export async function addToBookshelf(userId: UserId, bookId: number) { const { d
 export async function removeFromBookshelf(userId: UserId, bookId: number) { const { error } = await getSupabaseAdmin().from("bookshelf").delete().eq("user_id", userId).eq("book_id", bookId); fail(error); }
 export async function isInBookshelf(userId: UserId, bookId: number) { const { count, error } = await getSupabaseAdmin().from("bookshelf").select("*", { count: "exact", head: true }).eq("user_id", userId).eq("book_id", bookId); fail(error); return (count ?? 0) > 0; }
 
-async function visitsSince(since: Date) { const { data, error } = await getSupabaseAdmin().from("visits").select("id,session_id,visited_at").gte("visited_at", since.toISOString()); fail(error); return data ?? []; }
-const uniqueVisits = (rows: any[]) => new Set(rows.map((row) => row.session_id || String(row.id))).size;
-export async function getTotalUserCount() { const { count, error } = await getSupabaseAdmin().from("profiles").select("*", { count: "exact", head: true }); fail(error); return count ?? 0; }
-export async function getTodayVisitorCount() { const since = new Date(); since.setHours(0, 0, 0, 0); return uniqueVisits(await visitsSince(since)); }
-export async function getWeeklyVisitorCount() { const since = new Date(); since.setDate(since.getDate() - 7); since.setHours(0, 0, 0, 0); return uniqueVisits(await visitsSince(since)); }
-export async function getMonthlyVisitorCount() { const since = new Date(); since.setDate(1); since.setHours(0, 0, 0, 0); return uniqueVisits(await visitsSince(since)); }
-export async function getYearlyVisitorCount() { const since = new Date(); since.setMonth(0, 1); since.setHours(0, 0, 0, 0); return uniqueVisits(await visitsSince(since)); }
-export async function getDailyVisitorCounts(days = 14) { const start = new Date(); start.setDate(start.getDate() - (days - 1)); start.setHours(0, 0, 0, 0); const grouped = new Map<string, Set<string>>(); (await visitsSince(start)).forEach((row: any) => { const kst = new Date(new Date(row.visited_at).getTime() + 9 * 3600000); const key = kst.toISOString().slice(0, 10); if (!grouped.has(key)) grouped.set(key, new Set()); grouped.get(key)!.add(row.session_id || String(row.id)); }); return Array.from({ length: days }, (_, i) => { const day = new Date(start); day.setDate(start.getDate() + i); const kst = new Date(day.getTime() + 9 * 3600000); const date = kst.toISOString().slice(0, 10); return { date, label: `${String(kst.getUTCMonth() + 1).padStart(2, "0")}/${String(kst.getUTCDate()).padStart(2, "0")}`, visitors: grouped.get(date)?.size ?? 0 }; }); }
-export async function getPopularBooks(limit = 10) { const db = getSupabaseAdmin(); const [{ data: books, error: bookError }, { data: views, error: viewError }] = await Promise.all([db.from("books").select("id,title,author").eq("is_public", true), db.from("book_views").select("book_id,viewer_id")]); fail(bookError); fail(viewError); const counts = new Map<number, Set<string>>(); (views ?? []).forEach((view: any) => { const id = Number(view.book_id); if (!counts.has(id)) counts.set(id, new Set()); counts.get(id)!.add(view.viewer_id); }); return (books ?? []).map((item: any) => ({ bookId: Number(item.id), title: item.title, author: item.author, readerCount: counts.get(Number(item.id))?.size ?? 0 })).filter((item) => item.readerCount > 0).sort((a, b) => b.readerCount - a.readerCount || a.title.localeCompare(b.title)).slice(0, limit); }
+/** One paginated scan for today's, week/month/year and 14-day visitor figures. */
+export async function getVisitorStatistics(now = new Date()) {
+  const db = getSupabaseAdmin();
+  const since = visitorWindowStartUtc(now, 14);
+  const rows = await fetchAllStatisticsRows<VisitEvent>(async (from, to) => {
+    const result = await db.from("visits")
+      .select("id,session_id,visited_at")
+      .gte("visited_at", since)
+      .order("id", { ascending: true })
+      .range(from, to);
+    return { data: result.data, error: result.error };
+  });
+  return summarizeVisits(rows, now, 14);
+}
+
+export async function getTotalUserCount() {
+  const { count, error } = await getSupabaseAdmin().from("profiles").select("*", { count: "exact", head: true });
+  fail(error);
+  return count ?? 0;
+}
+
+/** Popular books: count all unique viewers, including records past the 1,000-row REST response cap. */
+export async function getPopularBooks(limit = 10) {
+  const db = getSupabaseAdmin();
+  const [{ data: books, error: bookError }, views] = await Promise.all([
+    db.from("books").select("id,title,author").eq("is_public", true),
+    fetchAllStatisticsRows<{ id: number; book_id: number; viewer_id: string }>(async (from, to) => {
+      const result = await db.from("book_views")
+        .select("id,book_id,viewer_id")
+        .order("id", { ascending: true })
+        .range(from, to);
+      return { data: result.data, error: result.error };
+    }),
+  ]);
+  fail(bookError);
+  const counts = new Map<number, Set<string>>();
+  for (const row of views) {
+    const bookId = Number(row.book_id);
+    if (!counts.has(bookId)) counts.set(bookId, new Set());
+    counts.get(bookId)!.add(row.viewer_id);
+  }
+  return (books ?? [])
+    .map((item: any) => ({
+      bookId: Number(item.id),
+      title: item.title,
+      author: item.author,
+      readerCount: counts.get(Number(item.id))?.size ?? 0,
+    }))
+    .filter((item) => item.readerCount > 0)
+    .sort((a, b) => b.readerCount - a.readerCount || a.title.localeCompare(b.title, "ko"))
+    .slice(0, limit);
+}
+
 export async function recordBookView(bookId: number, viewerId: string, userId?: UserId) { const { error } = await getSupabaseAdmin().from("book_views").upsert({ book_id: bookId, viewer_id: viewerId, user_id: userId ?? null }, { onConflict: "book_id,viewer_id" }); fail(error); }
 export async function recordVisit(userId?: UserId, sessionId?: string) { const { error } = await getSupabaseAdmin().from("visits").insert({ user_id: userId ?? null, session_id: sessionId ?? null }); fail(error); }
 export async function getAllUsers() { const { data, error } = await getSupabaseAdmin().from("profiles").select("id,name,email,role,created_at,last_signed_in_at").order("created_at", { ascending: false }); fail(error); return (data ?? []).map((row: any) => ({ id: row.id, openId: row.id, name: row.name, email: row.email, role: row.role, createdAt: asDate(row.created_at), lastSignedIn: asDate(row.last_signed_in_at) })); }
