@@ -1,0 +1,40 @@
+name: Library UI click smoke
+on:
+  pull_request:
+    paths:
+      - 'client/**'
+      - 'scripts/library-ui-smoke.cjs'
+      - '.github/workflows/library-ui-click-smoke.yml'
+  workflow_dispatch:
+jobs:
+  click-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install browser
+        run: |
+          npm install --prefix /tmp/korealib-playwright --no-save playwright@1.57.0
+          /tmp/korealib-playwright/node_modules/.bin/playwright install --with-deps chromium
+      - name: Start test-only Vite server
+        run: |
+          VITE_SUPABASE_URL=https://example.supabase.co VITE_SUPABASE_ANON_KEY=dummy pnpm exec vite --host 127.0.0.1 --port 4173 --strictPort > /tmp/korealib-vite.log 2>&1 &
+          for i in $(seq 1 50); do curl -fsS http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+          curl -f http://127.0.0.1:4173/
+      - name: Click through public UI (no writes)
+        run: NODE_PATH=/tmp/korealib-playwright/node_modules node scripts/library-ui-smoke.cjs
+      - name: Attach failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-click-smoke-failure
+          path: |
+            /tmp/korealib-ui-smoke-failure.png
+            /tmp/korealib-vite.log
+          if-no-files-found: ignore
