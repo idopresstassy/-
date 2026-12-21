@@ -246,7 +246,12 @@ export default function Home() {
                   <h3 className="library-book-name">{book.title}</h3>
                   <p className="library-book-author">{book.author}</p>
                   {book.description && <p className="library-book-description">{book.description}</p>}
-                  <div className="library-book-actions" aria-label={book.title + " 이용 방법"}>
+                </div>
+                <div
+                  className="library-book-actions"
+                  data-action-count={1 + Number(Boolean(book.youtubeUrl)) + Number(Boolean(book.webtoonUrl))}
+                  aria-label={book.title + " 이용 방법"}
+                >
                     <Link href={"/read/" + book.id} className="library-read-button">
                       <BookOpen className="h-4 w-4" /> 책 읽기
                     </Link>
@@ -260,7 +265,6 @@ export default function Home() {
                         <Palette className="h-4 w-4" /> 웹툰
                       </a>
                     )}
-                  </div>
                 </div>
               </article>
             ))}
