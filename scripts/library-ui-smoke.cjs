@@ -105,8 +105,10 @@ const { chromium } = require("playwright");
           content: "책장을 펼쳤습니다. 첫 문장을 읽습니다.\n두 번째 문장도 여기에 있습니다.\n세 번째 문장입니다.",
           googleDriveUrl: null, tableOfContents: "첫 문장", studyMaterial: "",
         };
+        fixturePage.on("request", (request) => { if (request.url().includes("/api/trpc/")) console.log("Reader fixture request:", request.method(), request.url().split("?")[0]); });
         await fixturePage.route("**/api/trpc/**", async (route) => {
           const req = route.request();
+          console.log("Reader fixture intercepted:", req.method(), req.url().split("?")[0]);
           if (req.method() !== "GET") {
             return route.fulfill({ status: 200, contentType: "application/json", body: '{"result":{"data":{"json":{"success":true}}}}' });
           }
