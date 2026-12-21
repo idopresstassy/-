@@ -289,9 +289,10 @@ export default function Home() {
             <p className="mb-5 text-sm">잠시 후 다시 시도해 주세요.</p>
             <Button variant="outline" className="min-h-11" onClick={() => refetchBooks()}>다시 불러오기</Button>
           </div>
-        ) : books && books.length > 0 ? (
-          <div className="library-book-grid">
-            {sortedBooks.map((book) => (
+        ) : sortedBooks.length > 0 ? (
+          <div className="library-paged-results">
+            <div className="library-book-grid">
+            {pagedBooks.items.map((book) => (
               <article key={book.id} className="library-book-card">
                 <Link href={"/read/" + book.id} className="library-book-cover-link" aria-label={book.title + " 책 읽기"}>
                   <div className="library-book-cover" data-genre={book.genre}>
@@ -340,17 +341,43 @@ export default function Home() {
                 </div>
               </article>
             ))}
+            </div>
+            {pagedBooks.pageCount > 1 && (
+              <nav className="library-page-nav" aria-label="도서 목록 페이지 이동">
+                <Button type="button" variant="outline" className="min-h-11"
+                  disabled={pagedBooks.page === 0}
+                  onClick={() => changeCatalogPage(pagedBooks.page - 1)}>
+                  이전 목록
+                </Button>
+                <label className="library-page-chooser">
+                  <span>페이지</span>
+                  <select aria-label="도서 목록 페이지 선택" value={pagedBooks.page}
+                    onChange={e => changeCatalogPage(Number(e.target.value))}>
+                    {Array.from({ length: pagedBooks.pageCount }, (_, i) =>
+                      <option key={i} value={i}>{i + 1} / {pagedBooks.pageCount}</option>)}
+                  </select>
+                </label>
+                <Button type="button" className="min-h-11 bg-[#315c4c] hover:bg-[#254b3b]"
+                  disabled={pagedBooks.page >= pagedBooks.pageCount - 1}
+                  onClick={() => changeCatalogPage(pagedBooks.page + 1)}>
+                  다음 도서 목록 보기
+                </Button>
+              </nav>
+            )}
+            <p className="library-page-note">한 번에 {CATALOG_PAGE_SIZE}권씩 표시합니다. 페이지를 바꿔도 나머지 도서는 그대로 보관됩니다.</p>
           </div>
-        ) : shouldShowEmptyBooks(books, booksError) ? (
+        ) : shouldShowEmptyBooks(books, booksError) || (books && sortedBooks.length === 0) ? (
           <div role="status" className="rounded-xl border border-[#dfd8c9] bg-[#fffdf8] py-16 text-center text-[#63736a]">
             <BookOpen className="mx-auto mb-4 h-10 w-10 opacity-50" />
             <p className="font-semibold">
-              {hasSearch ? "검색 결과가 없습니다." : genre ? "선택한 분류에 등록된 도서가 없습니다." : "등록된 도서가 없습니다."}
+              {hasSearch ? "검색 결과가 없습니다." : genre === "foreign" ? "선택한 국가나 작가에 등록된 도서가 없습니다." : genre ? "선택한 분류에 등록된 도서가 없습니다." : "등록된 도서가 없습니다."}
             </p>
-            {hasSearch && (
+            {(hasSearch || genre === "foreign") && (
               <div className="mt-4 space-y-3">
-                <p className="text-sm">다른 제목이나 작가 이름으로 검색해 보세요.</p>
-                <Button variant="outline" className="min-h-11" onClick={clearSearch}>검색 초기화</Button>
+                <p className="text-sm">다른 제목이나 작가를 검색하거나 분류를 바꿔보세요.</p>
+                <Button variant="outline" className="min-h-11" onClick={() => {
+                  clearSearch(); chooseGenre(undefined);
+                }}>전체 도서 보기</Button>
               </div>
             )}
           </div>
