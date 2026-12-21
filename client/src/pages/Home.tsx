@@ -8,6 +8,7 @@ import { getSupabaseLoginRoute } from "@/lib/authNavigation";
 import { BRAND_LOGO_URL } from "@/lib/brand";
 import { readCatalogState, saveCatalogState } from "@/lib/catalogState";
 import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
+import { CATALOG_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FOREIGN_REGIONS, getForeignRegion, sliceCatalogPage, type ForeignRegion } from "@/lib/foreignCatalog";
 import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
 import { useState, useEffect, useMemo } from "react";
@@ -31,9 +32,15 @@ export default function Home() {
   const [search, setSearch] = useState(initialCatalog.search);
   const [searchInput, setSearchInput] = useState(initialCatalog.searchInput);
   const [sortOrder, setSortOrder] = useState<CatalogSortOrder>("default");
+  const [foreignRegion, setForeignRegion] = useState<ForeignRegion>(initialCatalog.foreignRegion ?? "all");
+  const [foreignAuthor, setForeignAuthor] = useState(initialCatalog.foreignAuthor ?? "");
+  const [catalogPage, setCatalogPage] = useState(initialCatalog.page ?? 0);
+  const [fullListSearch, setFullListSearch] = useState("");
+  const [fullListPage, setFullListPage] = useState(0);
   useEffect(() => {
-    saveCatalogState({ genre, creativeGenre, search, searchInput });
-  }, [genre, creativeGenre, search, searchInput]);
+    saveCatalogState({ genre, creativeGenre, search, searchInput,
+      ...(genre === "foreign" ? { foreignRegion, foreignAuthor } : {}), page: catalogPage });
+  }, [genre, creativeGenre, search, searchInput, foreignRegion, foreignAuthor, catalogPage]);
   const [showDonation, setShowDonation] = useState(false);
   const [showBookList, setShowBookList] = useState(false);
   useEffect(() => {
@@ -56,18 +63,56 @@ export default function Home() {
     booksQueryOptions,
   );
   const { data: donation } = trpc.donation.get.useQuery();
-  const sortedBooks = useMemo(() => sortCatalogBooks(books ?? [], sortOrder), [books, sortOrder]);
+  const foreignAuthors = useMemo(() => (
+    [...new Set((books ?? [])
+      .filter(book => book.genre === "foreign" && (foreignRegion === "all" || getForeignRegion(book.author) === foreignRegion))
+      .map(book => book.author))].sort((a, b) => a.localeCompare(b, "ko"))
+  ), [books, foreignRegion]);
+  const effectiveForeignAuthor = foreignAuthors.includes(foreignAuthor) ? foreignAuthor : "";
+  const sortedBooks = useMemo(() => {
+    const filtered = genre === "foreign"
+      ? (books ?? []).filter(book =>
+          book.genre === "foreign" &&
+          (foreignRegion === "all" || getForeignRegion(book.author) === foreignRegion) &&
+          (!effectiveForeignAuthor || book.author === effectiveForeignAuthor))
+      : (books ?? []);
+    return sortCatalogBooks(filtered, sortOrder);
+  }, [books, sortOrder, genre, foreignRegion, effectiveForeignAuthor]);
+  const pagedBooks = useMemo(() => sliceCatalogPage(sortedBooks, catalogPage), [sortedBooks, catalogPage]);
+  const fullListMatches = useMemo(() => {
+    const term = fullListSearch.trim().toLocaleLowerCase("ko");
+    if (!term) return allBooks ?? [];
+    return (allBooks ?? []).filter(book =>
+      book.title.toLocaleLowerCase("ko").includes(term) || book.author.toLocaleLowerCase("ko").includes(term));
+  }, [allBooks, fullListSearch]);
+  const fullListResults = useMemo(
+    () => sliceCatalogPage(fullListMatches, fullListPage, FULL_LIST_PAGE_SIZE),
+    [fullListMatches, fullListPage],
+  );
   const hasSearch = search.trim().length > 0;
+  const changeCatalogPage = (next: number) => {
+    setCatalogPage(next);
+    requestAnimationFrame(() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const chooseGenre = (next: typeof genre) => {
+    setGenre(next);
+    setForeignRegion("all");
+    setForeignAuthor("");
+    setCatalogPage(0);
+  };
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const term = searchInput.trim();
     setSearchInput(term);
     setSearch(term);
+    setCatalogPage(0);
+    if (term) chooseGenre(undefined); // Search the entire library, not a stale category.
   };
   const clearSearch = () => {
     setSearchInput("");
     setSearch("");
+    setCatalogPage(0);
   };
 
   return (
@@ -154,25 +199,52 @@ export default function Home() {
             <p className="library-eyebrow">DISCOVER THE CLASSICS</p>
             <h2 className="library-section-title">읽고 싶은 분야를 골라보세요</h2>
           </div>
-          <Button variant="outline" className="min-h-11 border-[#c9d0c4] bg-[#fffdf8] text-[#315c4c] hover:bg-[#edf0e7]" onClick={() => setShowBookList(true)} aria-label="전체 도서 목록 열기">
+          <Button variant="outline" className="min-h-11 border-[#c9d0c4] bg-[#fffdf8] text-[#315c4c] hover:bg-[#edf0e7]" onClick={() => { setFullListSearch(""); setFullListPage(0); setShowBookList(true); }} aria-label="전체 도서 목록 열기">
             <List className="h-4 w-4" />
             전체목록 ({getBookCountLabel(allBooks, allBooksError)})
           </Button>
         </div>
         <div className="library-category-buttons" role="group" aria-label="도서 대분류">
           {GENRES.map((g) => (
-            <button type="button" key={g.label} onClick={() => setGenre(g.value)} aria-pressed={genre === g.value}>
+            <button type="button" key={g.label} onClick={() => chooseGenre(g.value)} aria-pressed={genre === g.value}>
               {g.label}
             </button>
           ))}
         </div>
+        {genre === "foreign" && (
+          <div className="library-foreign-filters">
+            <p className="library-foreign-help">국가별로 골라보고, 작가를 선택해 작품을 더 쉽게 찾으세요.</p>
+            <div className="library-category-buttons library-country-buttons" role="group" aria-label="해외문학 국가 선택">
+              {FOREIGN_REGIONS.map(item => {
+                const count = item.value === "all"
+                  ? (books?.length ?? 0)
+                  : (books ?? []).filter(book => getForeignRegion(book.author) === item.value).length;
+                return (
+                  <button key={item.value} type="button" aria-pressed={foreignRegion === item.value}
+                    onClick={() => { setForeignRegion(item.value); setForeignAuthor(""); setCatalogPage(0); }}>
+                    {item.label}{books && <span className="library-country-count"> {count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <label className="library-author-picker">
+              <span>작가별 찾기</span>
+              <select aria-label="해외문학 작가 선택" value={effectiveForeignAuthor}
+                onChange={event => { setForeignAuthor(event.target.value); setCatalogPage(0); }}>
+                <option value="">모든 작가</option>
+                {foreignAuthors.map(author => <option key={author} value={author}>{author}</option>)}
+              </select>
+            </label>
+            <p className="library-foreign-note">국가가 명확하지 않은 작가는 ‘기타 국가’에서 찾을 수 있습니다.</p>
+          </div>
+        )}
         {genre === "creative" && (
           <div className="library-subgenre">
             <p className="mb-3 text-sm text-[#526c5d]">회원들이 직접 쓴 작품입니다. 누구나 무료로 읽을 수 있습니다.</p>
             <div className="library-category-buttons" role="group" aria-label="창작 작품 장르">
-              <button type="button" aria-pressed={creativeGenre === undefined} onClick={() => setCreativeGenre(undefined)}>전체</button>
+              <button type="button" aria-pressed={creativeGenre === undefined} onClick={() => { setCreativeGenre(undefined); setCatalogPage(0); }}>전체</button>
               {CREATIVE_GENRES.map((item) => (
-                <button type="button" key={item.value} aria-pressed={creativeGenre === item.value} onClick={() => setCreativeGenre(item.value)}>
+                <button type="button" key={item.value} aria-pressed={creativeGenre === item.value} onClick={() => { setCreativeGenre(item.value); setCatalogPage(0); }}>
                   {item.label}
                 </button>
               ))}
@@ -190,13 +262,14 @@ export default function Home() {
             <p className="library-eyebrow">YOUR READING JOURNEY</p>
             <h2 className="library-section-title">문학 작품 둘러보기</h2>
             <p role="status" aria-live="polite" className="mt-2 text-sm text-[#63736a]">
-              {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : (books?.length ?? 0) + "권의 도서" + (hasSearch ? " · “" + search + "” 검색 결과" : "")}
+              {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : sortedBooks.length + "권의 도서" + (hasSearch ? " · “" + search + "” 검색 결과" : "")}
+              {!isLoading && !booksError && sortedBooks.length > 0 && " · " + (pagedBooks.start + 1) + "–" + pagedBooks.end + "권 표시"}
             </p>
             <p className="library-listening-guide">책 읽기: 본문과 뷰어 낭독 이용 · 오디오북: 별도 녹음 콘텐츠</p>
           </div>
           <label className="library-sort">
             <span>정렬</span>
-            <select aria-label="도서 정렬" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as CatalogSortOrder)}>
+            <select aria-label="도서 정렬" value={sortOrder} onChange={(e) => { setSortOrder(e.target.value as CatalogSortOrder); setCatalogPage(0); }}>
               <option value="default">기본순</option>
               <option value="title">제목 가나다순</option>
               <option value="author">작가 가나다순</option>
@@ -217,9 +290,10 @@ export default function Home() {
             <p className="mb-5 text-sm">잠시 후 다시 시도해 주세요.</p>
             <Button variant="outline" className="min-h-11" onClick={() => refetchBooks()}>다시 불러오기</Button>
           </div>
-        ) : books && books.length > 0 ? (
-          <div className="library-book-grid">
-            {sortedBooks.map((book) => (
+        ) : sortedBooks.length > 0 ? (
+          <div className="library-paged-results">
+            <div className="library-book-grid">
+            {pagedBooks.items.map((book) => (
               <article key={book.id} className="library-book-card">
                 <Link href={"/read/" + book.id} className="library-book-cover-link" aria-label={book.title + " 책 읽기"}>
                   <div className="library-book-cover" data-genre={book.genre}>
@@ -268,17 +342,43 @@ export default function Home() {
                 </div>
               </article>
             ))}
+            </div>
+            {pagedBooks.pageCount > 1 && (
+              <nav className="library-page-nav" aria-label="도서 목록 페이지 이동">
+                <Button type="button" variant="outline" className="min-h-11"
+                  disabled={pagedBooks.page === 0}
+                  onClick={() => changeCatalogPage(pagedBooks.page - 1)}>
+                  이전 목록
+                </Button>
+                <label className="library-page-chooser">
+                  <span>페이지</span>
+                  <select aria-label="도서 목록 페이지 선택" value={pagedBooks.page}
+                    onChange={e => changeCatalogPage(Number(e.target.value))}>
+                    {Array.from({ length: pagedBooks.pageCount }, (_, i) =>
+                      <option key={i} value={i}>{i + 1} / {pagedBooks.pageCount}</option>)}
+                  </select>
+                </label>
+                <Button type="button" className="min-h-11 bg-[#315c4c] hover:bg-[#254b3b]"
+                  disabled={pagedBooks.page >= pagedBooks.pageCount - 1}
+                  onClick={() => changeCatalogPage(pagedBooks.page + 1)}>
+                  다음 도서 목록 보기
+                </Button>
+              </nav>
+            )}
+            <p className="library-page-note">한 번에 {CATALOG_PAGE_SIZE}권씩 표시합니다. 페이지를 바꿔도 나머지 도서는 그대로 보관됩니다.</p>
           </div>
-        ) : shouldShowEmptyBooks(books, booksError) ? (
+        ) : shouldShowEmptyBooks(books, booksError) || (books && sortedBooks.length === 0) ? (
           <div role="status" className="rounded-xl border border-[#dfd8c9] bg-[#fffdf8] py-16 text-center text-[#63736a]">
             <BookOpen className="mx-auto mb-4 h-10 w-10 opacity-50" />
             <p className="font-semibold">
-              {hasSearch ? "검색 결과가 없습니다." : genre ? "선택한 분류에 등록된 도서가 없습니다." : "등록된 도서가 없습니다."}
+              {hasSearch ? "검색 결과가 없습니다." : genre === "foreign" ? "선택한 국가나 작가에 등록된 도서가 없습니다." : genre ? "선택한 분류에 등록된 도서가 없습니다." : "등록된 도서가 없습니다."}
             </p>
-            {hasSearch && (
+            {(hasSearch || genre === "foreign") && (
               <div className="mt-4 space-y-3">
-                <p className="text-sm">다른 제목이나 작가 이름으로 검색해 보세요.</p>
-                <Button variant="outline" className="min-h-11" onClick={clearSearch}>검색 초기화</Button>
+                <p className="text-sm">다른 제목이나 작가를 검색하거나 분류를 바꿔보세요.</p>
+                <Button variant="outline" className="min-h-11" onClick={() => {
+                  clearSearch(); chooseGenre(undefined);
+                }}>전체 도서 보기</Button>
               </div>
             )}
           </div>
@@ -325,6 +425,16 @@ export default function Home() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <div className="p-3 border-b border-[#e6dfd1]">
+              <Input aria-label="전체 목록 제목 또는 작가 검색"
+                placeholder="전체 목록에서 제목·작가 찾기" value={fullListSearch}
+                onChange={e => { setFullListSearch(e.target.value); setFullListPage(0); }}
+                className="min-h-11" />
+              <p role="status" className="mt-2 text-xs text-[#526c5d]">
+                {allBooksError ? "목록을 불러오지 못했습니다." : !allBooks ? "불러오는 중…" :
+                  fullListMatches.length + "권 · " + (fullListMatches.length ? (fullListResults.start + 1) + "–" + fullListResults.end + "권 표시" : "결과 없음")}
+              </p>
+            </div>
             <div className="overflow-y-auto p-3">
               {allBooksError ? (
                 <div className="text-center py-8 text-muted-foreground">
@@ -332,8 +442,8 @@ export default function Home() {
                   <Button variant="outline" size="sm" onClick={() => refetchAllBooks()}>다시 불러오기</Button>
                 </div>
               ) : allBooks && allBooks.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {allBooks.map((book) => {
+                fullListMatches.length > 0 ? <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {fullListResults.items.map((book) => {
                     const genreColor = book.genre === "classic"
                       ? "bg-amber-50 border-amber-200 hover:bg-amber-100"
                       : book.genre === "modern"
@@ -353,11 +463,30 @@ export default function Home() {
                       </Link>
                     );
                   })}
-                </div>
+                </div> : <p className="py-8 text-center text-sm text-[#526c5d]">일치하는 책이 없습니다. 검색어를 바꿔보세요.</p>
               ) : shouldShowEmptyBooks(allBooks, allBooksError) ? (
                 <p className="text-center py-8 text-muted-foreground">등록된 도서가 없습니다.</p>
               ) : <p className="text-center py-8 text-muted-foreground">도서 목록을 불러오는 중입니다.</p>}
             </div>
+            {fullListResults.pageCount > 1 && !allBooksError && (
+              <nav aria-label="전체 도서 목록 페이지 이동" className="library-modal-pages">
+                <Button type="button" variant="outline" size="sm" className="min-h-11"
+                  disabled={fullListResults.page === 0}
+                  onClick={() => setFullListPage(fullListResults.page - 1)}>이전 목록</Button>
+                <label className="flex items-center gap-1 text-sm">
+                  <span>페이지</span>
+                  <select aria-label="전체 목록 페이지 선택" className="min-h-11 rounded-lg border px-2"
+                    value={fullListResults.page}
+                    onChange={e => setFullListPage(Number(e.target.value))}>
+                    {Array.from({ length: fullListResults.pageCount }, (_, i) =>
+                      <option key={i} value={i}>{i + 1} / {fullListResults.pageCount}</option>)}
+                  </select>
+                </label>
+                <Button type="button" variant="outline" size="sm" className="min-h-11"
+                  disabled={fullListResults.page >= fullListResults.pageCount - 1}
+                  onClick={() => setFullListPage(fullListResults.page + 1)}>다음 목록</Button>
+              </nav>
+            )}
           </div>
         </div>
       )}
