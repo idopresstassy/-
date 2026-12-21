@@ -1,0 +1,33 @@
+name: Read-only production UX audit
+on:
+  pull_request:
+    paths:
+      - 'scripts/production-ux-audit.cjs'
+      - '.github/workflows/production-ux-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser and accessibility checker
+        run: |
+          npm install --prefix /tmp/korealib-audit --no-save playwright@1.57.0 @axe-core/playwright@4.10.2
+          /tmp/korealib-audit/node_modules/.bin/playwright install --with-deps chromium
+      - name: Audit live site, blocking database mutations
+        run: NODE_PATH=/tmp/korealib-audit/node_modules node scripts/production-ux-audit.cjs
+      - name: Save audit screenshots and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: read-only-ux-audit
+          path: |
+            /tmp/ux-*.png
+            /tmp/ux-audit-results.json
+          if-no-files-found: ignore
