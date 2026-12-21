@@ -421,12 +421,14 @@ function AudioCacheTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
 
 // ==================== BOOKS TAB ====================
 function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
-  const { data: books, isLoading: booksLoading } = trpc.books.list.useQuery({});
+  const { data: books, isLoading: booksLoading, isError: booksError, refetch: refetchBooks } = trpc.books.list.useQuery({});
   const createBook = trpc.books.create.useMutation({ onSuccess: () => utils.books.list.invalidate() });
   const updateBook = trpc.books.update.useMutation({ onSuccess: () => utils.books.list.invalidate() });
   const deleteBook = trpc.books.delete.useMutation({ onSuccess: () => utils.books.list.invalidate() });
 
   const [editingBook, setEditingBook] = useState<number | null>(null);
+  const [loadingBookDetail, setLoadingBookDetail] = useState(false);
+  const editRequestId = useRef(0);
   const [bookForm, setBookForm] = useState({ title: "", author: "", genre: "classic" as "classic" | "modern" | "foreign" | "creative", creativeGenre: "other" as CreativeGenre, content: "", description: "", youtubeUrl: "", googleDriveUrl: "", webtoonUrl: "" });
   const [showAddBook, setShowAddBook] = useState(false);
   const [bookSearch, setBookSearch] = useState("");
@@ -447,13 +449,16 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
   // AI 분석 관련 상태
 
   const startEditBook = async (book: { id: number; title: string; author: string; genre: string; creativeGenre?: CreativeGenre | null; description?: string | null; youtubeUrl?: string | null; googleDriveUrl?: string | null; webtoonUrl?: string | null }) => {
+    const requestId = ++editRequestId.current;
     setEditingBook(book.id);
+    setLoadingBookDetail(true);
+    // Never put temporary loading text in editable book content.
     setBookForm({
       title: book.title,
       author: book.author,
       genre: book.genre as "classic" | "modern" | "foreign" | "creative",
       creativeGenre: book.creativeGenre ?? "other",
-      content: "로딩 중...",
+      content: "",
       description: book.description || "",
       youtubeUrl: book.youtubeUrl || "",
       googleDriveUrl: book.googleDriveUrl || "",
@@ -461,22 +466,45 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
     });
     try {
       const fullBook = await utils.books.getById.fetch({ id: book.id });
-      setBookForm(prev => ({ ...prev, content: fullBook.content || "", description: fullBook.description || "", googleDriveUrl: fullBook.googleDriveUrl || "" }));
+      // Ignore stale fetches when the administrator switches books or cancels.
+      if (editRequestId.current !== requestId) return;
+      setBookForm(prev => ({
+        ...prev,
+        content: fullBook.content || "",
+        description: fullBook.description || "",
+        googleDriveUrl: fullBook.googleDriveUrl || "",
+      }));
     } catch {
-      setBookForm(prev => ({ ...prev, content: "" }));
+      if (editRequestId.current === requestId) {
+        setEditingBook(null);
+        toast.error("도서 본문을 확인하지 못했습니다. 기존 자료 보호를 위해 편집을 취소했습니다.");
+      }
+    } finally {
+      if (editRequestId.current === requestId) setLoadingBookDetail(false);
     }
   };
 
+  const cancelEditBook = () => {
+    ++editRequestId.current;
+    setLoadingBookDetail(false);
+    setEditingBook(null);
+  };
+
   const handleSaveBook = async () => {
-    if (!editingBook) return;
+    if (!editingBook || loadingBookDetail || updateBook.isPending) return;
     const data: Record<string, string | null> = { title: bookForm.title, author: bookForm.author, genre: bookForm.genre, creativeGenre: bookForm.genre === "creative" ? bookForm.creativeGenre : null };
     if (bookForm.youtubeUrl) data.youtubeUrl = bookForm.youtubeUrl;
     if (bookForm.content) data.content = bookForm.content;
     if (bookForm.description) data.description = bookForm.description;
     if (bookForm.googleDriveUrl) data.googleDriveUrl = bookForm.googleDriveUrl;
     if (bookForm.webtoonUrl) data.webtoonUrl = bookForm.webtoonUrl;
-    await updateBook.mutateAsync({ id: editingBook, ...data } as any);
-    setEditingBook(null);
+    try {
+      await updateBook.mutateAsync({ id: editingBook, ...data } as any);
+      toast.success("도서 수정이 완료됐습니다.");
+      cancelEditBook();
+    } catch {
+      toast.error("도서 저장에 실패했습니다. 입력 내용은 그대로 유지됩니다.");
+    }
   };
 
   const handleAddBook = async () => {
@@ -491,14 +519,24 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
     if (bookForm.youtubeUrl) payload.youtubeUrl = bookForm.youtubeUrl;
     if (bookForm.googleDriveUrl) payload.googleDriveUrl = bookForm.googleDriveUrl;
     if (bookForm.webtoonUrl) payload.webtoonUrl = bookForm.webtoonUrl;
-    await createBook.mutateAsync(payload);
-    setShowAddBook(false);
-    setBookForm({ title: "", author: "", genre: "classic", creativeGenre: "other", content: "", description: "", youtubeUrl: "", googleDriveUrl: "", webtoonUrl: "" });
+    try {
+      await createBook.mutateAsync(payload);
+      setShowAddBook(false);
+      setBookForm({ title: "", author: "", genre: "classic", creativeGenre: "other", content: "", description: "", youtubeUrl: "", googleDriveUrl: "", webtoonUrl: "" });
+      toast.success("새 도서를 등록했습니다.");
+    } catch {
+      toast.error("도서 등록에 실패했습니다. 입력 내용은 그대로 유지됩니다.");
+    }
   };
 
-  const handleDeleteBook = async (id: number) => {
-    if (!confirm("정말 삭제하시겠습니까?")) return;
-    await deleteBook.mutateAsync({ id });
+  const handleDeleteBook = async (id: number, title: string) => {
+    if (!confirm(`“${title}” 도서를 영구 삭제할까요?\n관련 책갈피·독서 진행·열람 기록도 삭제될 수 있으며 복구하기 어렵습니다.`)) return;
+    try {
+      await deleteBook.mutateAsync({ id });
+      toast.success("도서를 삭제했습니다.");
+    } catch {
+      toast.error("도서를 삭제하지 못했습니다. 다시 확인해 주세요.");
+    }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -632,6 +670,10 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
 
         {booksLoading ? (
           <div className="animate-pulse text-muted-foreground">로딩 중...</div>
+        ) : booksError ? (
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            도서 목록을 불러오지 못했습니다. <Button variant="outline" size="sm" onClick={() => void refetchBooks()}>다시 불러오기</Button>
+          </div>
         ) : books && books.length > 0 && filteredBooks.length > 0 ? (
           <div className="space-y-3">
             {filteredBooks.map((book) => (
@@ -656,8 +698,8 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
                     <Input placeholder="구글 드라이브 문서 URL" value={bookForm.googleDriveUrl} onChange={(e) => setBookForm({ ...bookForm, googleDriveUrl: e.target.value })} />
                     <textarea className="w-full border border-input rounded px-3 py-2 text-sm bg-background resize-y min-h-[80px]" placeholder="본문 수정 (비워두면 기존 내용 유지)" value={bookForm.content} onChange={(e) => setBookForm({ ...bookForm, content: e.target.value })} />
                     <div className="flex gap-2">
-                      <Button size="sm" onClick={handleSaveBook} disabled={updateBook.isPending}><Save className="w-4 h-4 mr-1" /> 저장</Button>
-                      <Button variant="outline" size="sm" onClick={() => setEditingBook(null)}><X className="w-4 h-4 mr-1" /> 취소</Button>
+                      <Button size="sm" onClick={handleSaveBook} disabled={loadingBookDetail || updateBook.isPending}><Save className="w-4 h-4 mr-1" /> {loadingBookDetail ? "본문 확인 중…" : "저장"}</Button>
+                      <Button variant="outline" size="sm" onClick={cancelEditBook}><X className="w-4 h-4 mr-1" /> 취소</Button>
                     </div>
                   </div>
                 ) : (
@@ -670,8 +712,8 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
                       <span className="text-muted-foreground ml-2">— {book.author}</span>
                     </div>
                     <div className="flex gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => startEditBook(book)}><Edit className="w-4 h-4" /></Button>
-                      <Button variant="ghost" size="sm" className="text-destructive" onClick={() => handleDeleteBook(book.id)}><Trash2 className="w-4 h-4" /></Button>
+                      <Button variant="ghost" size="sm" aria-label={`${book.title} 수정`} onClick={() => void startEditBook(book)}><Edit className="w-4 h-4" /></Button>
+                      <Button variant="ghost" size="sm" className="text-destructive" aria-label={`${book.title} 영구 삭제`} disabled={deleteBook.isPending} onClick={() => void handleDeleteBook(book.id, book.title)}><Trash2 className="w-4 h-4" /></Button>
                     </div>
                   </div>
                 )}
