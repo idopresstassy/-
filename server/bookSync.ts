@@ -146,11 +146,15 @@ export async function syncOnePilotBook(bookId: number): Promise<BookSyncResult> 
       if (archiveError) throw archiveError;
     }
     // Do not overwrite simultaneous administrator edits or source URL changes.
-    const { data: updated, error: updateError } = await db.from("books")
+    let conditionalUpdate = db.from("books")
       .update({ content: fresh, updated_at: checkedAt })
       .eq("id", bookId).eq("updated_at", current.updated_at)
-      .eq("source_url", current.source_url!)
-      .select("id");
+      .eq("source_url", current.source_url!);
+    // Concurrent administrators may change books.content without touching updated_at.
+    conditionalUpdate = current.content === null
+      ? conditionalUpdate.is("content", null)
+      : conditionalUpdate.eq("content", current.content);
+    const { data: updated, error: updateError } = await conditionalUpdate.select("id");
     if (updateError) throw updateError;
     if (updated?.length !== 1) throw new Error("동기화 중 본문이 수정됐습니다. 기존 데이터를 보존했습니다.");
     await updateState(bookId, {
@@ -197,12 +201,16 @@ export function startBookSyncScheduler() {
     return;
   }
   console.info("[book-sync] 10-book pilot enabled; interval=5min");
-  const timer = setInterval(() => {
+  const run = () => {
     void syncPilotBooks().then(result => {
       const counts: Record<string, number> = {};
       for (const row of result.results) counts[row.status] = (counts[row.status] || 0) + 1;
       console.info("[book-sync] check finished", counts);
     }).catch(error => console.error("[book-sync] scheduled check failed:", error));
-  }, BOOK_SYNC_INTERVAL_MS);
+  };
+  // On initial activation, populate the ten pilot books without waiting for the
+  // first interval. Future checks run every five minutes.
+  run();
+  const timer = setInterval(run, BOOK_SYNC_INTERVAL_MS);
   timer.unref();
 }
