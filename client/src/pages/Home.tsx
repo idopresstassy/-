@@ -84,11 +84,9 @@ export default function Home() {
           </div>
           {/* Bottom row: Navigation */}
           <div className="flex flex-wrap items-center justify-center gap-1 pb-2 sm:gap-3">
-            <Link href="/bookshelf">
-              <Button variant="ghost" size="sm">
-                <Library className="w-4 h-4 mr-1" /> 내 책장
-              </Button>
-            </Link>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/bookshelf"><Library className="w-4 h-4 mr-1" /> 내 책장</Link>
+            </Button>
             <CommunityNav />
             <Button variant="ghost" size="sm" onClick={() => setShowDonation(true)}>
               <Heart className="w-4 h-4 mr-1" /> 후원
@@ -103,17 +101,13 @@ export default function Home() {
               </Button>
             )}
             {isAuthenticated && user?.role === "admin" && (
-              <Link href="/admin">
-                <Button variant="ghost" size="sm">
-                  <Settings className="w-4 h-4 mr-1" /> 관리
-                </Button>
-              </Link>
-            )}
-            <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" title="웹툰">
-              <Button variant="ghost" size="icon" className="w-8 h-8 opacity-60 hover:opacity-100">
-                <BookImage className="w-4 h-4" />
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/admin"><Settings className="w-4 h-4 mr-1" /> 관리</Link>
               </Button>
-            </a>
+            )}
+            <Button variant="ghost" size="icon" className="w-9 h-9 opacity-80 hover:opacity-100" asChild>
+              <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label="명작무료웹툰 열기" title="웹툰"><BookImage className="w-4 h-4" /></a>
+            </Button>
           </div>
         </div>
       </header>
@@ -176,9 +170,9 @@ export default function Home() {
                 {item.label}
               </Button>
             ))}
-            <Link href="/creative">
-              <Button size="sm" className="ml-1"><PenLine className="w-4 h-4 mr-1" />내 작품 올리기 · 내 작품 관리</Button>
-            </Link>
+            <Button size="sm" className="ml-1" asChild>
+              <Link href="/creative"><PenLine className="w-4 h-4 mr-1" /> 내 작품 올리기 · 내 작품 관리</Link>
+            </Button>
           </div></div>
         )}
       </section>
