@@ -251,16 +251,12 @@ export const appRouter = router({
       deleteLegacy: adminProcedure.mutation(async () => deleteLegacyBookAudioCache()),
     }),
     stats: adminProcedure.query(async () => {
-      const [totalUsers, todayVisitors, weeklyVisitors, monthlyVisitors, yearlyVisitors, dailyVisitors, popularBooks] = await Promise.all([
+      const [totalUsers, visits, popularBooks] = await Promise.all([
         db.getTotalUserCount(),
-        db.getTodayVisitorCount(),
-        db.getWeeklyVisitorCount(),
-        db.getMonthlyVisitorCount(),
-        db.getYearlyVisitorCount(),
-        db.getDailyVisitorCounts(14),
+        db.getVisitorStatistics(),
         db.getPopularBooks(50),
       ]);
-      return { totalUsers, todayVisitors, weeklyVisitors, monthlyVisitors, yearlyVisitors, dailyVisitors, popularBooks };
+      return { totalUsers, ...visits, popularBooks };
     }),
 
     users: adminProcedure.query(async () => {
@@ -319,21 +315,18 @@ export const appRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: "이메일이 등록된 회원이 없습니다." });
         }
         
-        // 플랫폼 알림 시스템을 통해 관리자에게 발송 결과 알림
-        // (현재 플랫폼에서는 직접 SMTP 메일 발송이 지원되지 않아 notifyOwner로 대체)
+        // SMTP is NOT configured. This only notifies the site owner; it is
+        // neither a queued nor a completed email delivery to members.
+        // Do not include individual members' emails in the owner notification.
         const { notifyOwner } = await import("./_core/notification");
-        
-        const recipientList = recipients.map(r => `${r.name || '미설정'} <${r.email}>`).join('\n');
-        const sent = await notifyOwner({
-          title: `[홍보 메일 발송] ${input.subject}`,
-          content: `대상: ${recipients.length}명\n\n수신자 목록:\n${recipientList}\n\n--- 메일 내용 ---\n${input.body}`,
+        const notified = await notifyOwner({
+          title: `[회원 메일 발송 요청] ${input.subject}`,
+          content: `예상 수신 대상: ${recipients.length}명\n\n--- 발송 요청 초안 ---\n${input.body}\n\n※ 회원에게 실제 이메일이 발송된 것은 아닙니다.`,
         });
-        
-        if (!sent) {
-          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "알림 서비스 연결에 실패했습니다. 잠시 후 다시 시도해주세요." });
+        if (!notified) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "관리자 알림을 보내지 못했습니다. 잠시 후 다시 시도해 주세요." });
         }
-        
-        return { success: true, sentCount: recipients.length };
+        return { success: true, recipientCount: recipients.length, delivery: "owner_notification_only" as const };
       }),
   }),
 

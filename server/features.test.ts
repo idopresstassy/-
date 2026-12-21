@@ -40,14 +40,16 @@ vi.mock("./supabaseDb", () => ({
   upsertReadingProgress: vi.fn().mockResolvedValue(undefined),
   recordBookView: vi.fn().mockResolvedValue(undefined),
   getTotalUserCount: vi.fn().mockResolvedValue(10),
-  getTodayVisitorCount: vi.fn().mockResolvedValue(14),
-  getWeeklyVisitorCount: vi.fn().mockResolvedValue(52),
-  getMonthlyVisitorCount: vi.fn().mockResolvedValue(231),
-  getYearlyVisitorCount: vi.fn().mockResolvedValue(440),
-  getDailyVisitorCounts: vi.fn().mockResolvedValue([
-    { date: "2026-08-17", label: "08/17", visitors: 13 },
-    { date: "2026-08-18", label: "08/18", visitors: 4 },
-  ]),
+  getVisitorStatistics: vi.fn().mockResolvedValue({
+    todayVisitors: 14,
+    weeklyVisitors: 52,
+    monthlyVisitors: 231,
+    yearlyVisitors: 440,
+    dailyVisitors: [
+      { date: "2026-08-17", label: "08/17", visitors: 13 },
+      { date: "2026-08-18", label: "08/18", visitors: 4 },
+    ],
+  }),
   getPopularBooks: vi.fn().mockResolvedValue([]),
   getBookshelfByUser: vi.fn().mockResolvedValue([]),
   addToBookshelf: vi.fn().mockResolvedValue(1),
@@ -270,6 +272,7 @@ describe("관리자 방문자 추이", () => {
     ]);
 
     const db = await import("./supabaseDb");
-    expect(db.getDailyVisitorCounts).toHaveBeenCalledWith(14);
+    expect(db.getVisitorStatistics).toHaveBeenCalledOnce();
+    expect(stats.todayVisitors).toBe(14);
   });
 });
