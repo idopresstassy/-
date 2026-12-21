@@ -132,6 +132,7 @@ function BookSyncTab() {
     refetchInterval: 30_000,
   });
   const [lastResult, setLastResult] = useState("");
+  const [showAllSyncBooks, setShowAllSyncBooks] = useState(false);
   const runOne = trpc.admin.bookSync.runOne.useMutation({
     onSuccess: async result => {
       setLastResult(result.status === "failed" ? "동기화 실패: " + result.message : result.message);
@@ -152,6 +153,15 @@ function BookSyncTab() {
     onError: err => setLastResult("요청 실패: " + err.message),
   });
   const busy = runOne.isPending || runPilot.isPending;
+  const syncItems = data?.items ?? [];
+  const syncedCount = syncItems.filter(x => x.hasCachedContent).length;
+  const failedCount = syncItems.filter(x => x.status === "failed").length;
+  const pendingCount = syncItems.filter(x => x.status === "pending").length;
+  const prioritizedItems = [...syncItems].sort((a, b) =>
+    Number(b.status === "failed") - Number(a.status === "failed") ||
+    Number(b.status === "pending") - Number(a.status === "pending") || a.bookId - b.bookId
+  );
+  const visibleItems = showAllSyncBooks ? prioritizedItems : prioritizedItems.slice(0, 12);
   const toTime = (date: string | null) => date ? new Date(date).toLocaleString("ko-KR") : "아직 없음";
   const status = (value: string) => value === "updated" ? "동기화 완료"
     : value === "unchanged" ? "변경 없음" : value === "failed" ? "동기화 실패" : "대기 중";
@@ -161,7 +171,7 @@ function BookSyncTab() {
       <h2 className="text-xl font-bold text-[#315c4c]">구글 드라이브 원고 ↔ 서버 읽기용 사본</h2>
       <p className="text-sm leading-7 text-[#425b4b]">
         구글 문서가 편집 원본이며, Supabase에는 독자에게 보여줄 본문 사본을 저장합니다.
-        지금은 10권만 시험합니다. 원본을 삭제하거나 변경하지 않습니다.
+        2단계는 최대 50권을 시험합니다. 원본을 삭제하거나 변경하지 않습니다.
         구글 문서 접근에 실패하거나 본문이 비정상적으로 짧아지면 이전 서버 내용을 유지합니다.
       </p>
       <p className="text-sm font-semibold text-[#315c4c]">
@@ -170,16 +180,22 @@ function BookSyncTab() {
     </div>
     <div className="flex flex-wrap gap-2 items-center">
       <Button onClick={() => {
-        if (window.confirm("시험 도서 최대 10권의 구글 원문을 확인하여 변경된 서버 사본만 업데이트할까요?")) {
+        if (window.confirm("등록된 시험 도서 최대 50권의 구글 원문을 확인하고 변경된 서버 사본만 업데이트할까요? 완료까지 시간이 걸릴 수 있습니다.")) {
           setLastResult("");
           runPilot.mutate();
         }
       }} disabled={busy || !data?.items?.length} className="min-h-11 bg-[#315c4c] hover:bg-[#254e3c]">
         {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCcw className="h-4 w-4 mr-2" />}
-        시험 10권 지금 동기화
+        시험 {syncItems.length}권 지금 동기화
       </Button>
       <Button variant="outline" className="min-h-11" onClick={() => void refetch()} disabled={busy}>상태 새로고침</Button>
     </div>
+    {data && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm" role="status">
+      <div className="rounded-lg border p-3">시험 대상<br /><strong>{syncItems.length}권</strong></div>
+      <div className="rounded-lg border p-3">서버 본문 있음<br /><strong>{syncedCount}권</strong></div>
+      <div className="rounded-lg border p-3">확인 대기<br /><strong>{pendingCount}권</strong></div>
+      <div className={`rounded-lg border p-3 ${failedCount ? "border-red-300 bg-red-50" : ""}`}>오류<br /><strong>{failedCount}권</strong></div>
+    </div>}
     {lastResult && <div role="status" className="rounded-lg border bg-white p-3 text-sm">{lastResult}</div>}
     {isLoading ? <p role="status">동기화 상태를 불러오는 중입니다.</p>
       : isError ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
@@ -187,7 +203,7 @@ function BookSyncTab() {
           <Button variant="outline" size="sm" className="ml-3" onClick={() => void refetch()}>다시 불러오기</Button>
         </div>
       : data?.items?.length ? <div className="space-y-2">
-          {data.items.map(item => <article key={item.bookId} className="rounded-xl border border-[#e0dfd3] bg-white p-4">
+          {visibleItems.map(item => <article key={item.bookId} className="rounded-xl border border-[#e0dfd3] bg-white p-4">
             <div className="flex flex-wrap justify-between items-start gap-3">
               <div className="min-w-0 flex-1 space-y-1">
                 <h3 className="font-bold text-[#283f32]">{item.title}</h3>
@@ -205,11 +221,15 @@ function BookSyncTab() {
               </Button>
             </div>
           </article>)}
+          {syncItems.length > 12 && <Button type="button" variant="outline" className="min-h-11 w-full"
+            onClick={() => setShowAllSyncBooks(v => !v)}>
+            {showAllSyncBooks ? "목록 접기" : "나머지 " + (syncItems.length - 12) + "권 더 보기"}
+          </Button>}
         </div>
-      : <p className="rounded-lg border p-4">등록된 시험 도서가 없습니다. 데이터베이스에 10권 대상 등록이 필요합니다.</p>}
+      : <p className="rounded-lg border p-4">등록된 시험 도서가 없습니다. 데이터베이스에 시험 도서를 등록해야 합니다.</p>}
     <p className="text-xs leading-6 text-muted-foreground">
       동기화는 구글 문서를 5분마다 확인하여 내용이 바뀐 경우에만 저장합니다.
-      기존 자료는 서버의 이전 본문 보관함에 남깁니다. 시험 도서 외 673권은 이전 읽기 방식이 유지됩니다.
+      기존 서버 본문을 변경할 때 이전 버전을 보관합니다. 시험 대상이 아닌 도서는 기존 읽기 방식을 유지합니다.
     </p>
   </section>;
 }
