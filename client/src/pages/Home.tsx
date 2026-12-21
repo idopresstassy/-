@@ -1,3 +1,4 @@
+import "@/styles/premiumLibrary.css";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { CommunityNav } from "@/components/Community";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { readCatalogState, saveCatalogState } from "@/lib/catalogState";
 import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
 import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { BookOpen, Heart, Search, Youtube, LogIn, LogOut, Settings, List, X, Library, BookImage, Palette, PenLine } from "lucide-react";
 
@@ -71,187 +72,208 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <header className="border-b border-border bg-card sticky top-0 z-50">
-        <div className="container flex flex-col">
-          {/* Top row: Logo */}
-          <div className="flex items-center justify-center py-2">
-            <Link href="/" className="flex items-center gap-2">
-              <img src={BRAND_LOGO_URL} alt="명작무료책방 로고" className="w-10 h-10 object-contain" />
-              <h1 className="text-2xl font-bold text-foreground font-serif">명작무료책방</h1>
-            </Link>
-          </div>
-          {/* Bottom row: Navigation */}
-          <div className="flex flex-wrap items-center justify-center gap-1 pb-2 sm:gap-3">
+    <div className="premium-library min-h-screen">
+      {/* Classic premium library header: navigation stays available without login. */}
+      <header className="library-header">
+        <div className="container library-header-inner">
+          <Link href="/" className="library-brand">
+            <img src={BRAND_LOGO_URL} alt="" />
+            <h1 className="library-brand-title">명작무료책방</h1>
+          </Link>
+          <nav className="library-nav" aria-label="주요 메뉴">
             <Button variant="ghost" size="sm" asChild>
-              <Link href="/bookshelf"><Library className="w-4 h-4 mr-1" /> 내 책장</Link>
+              <a href="#catalog"><Search className="h-4 w-4" /> 도서 찾기</a>
+            </Button>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/bookshelf"><Library className="h-4 w-4" /> 내 책장</Link>
             </Button>
             <CommunityNav />
             <Button variant="ghost" size="sm" onClick={() => setShowDonation(true)}>
-              <Heart className="w-4 h-4 mr-1" /> 후원
+              <Heart className="h-4 w-4" /> 후원
             </Button>
             {isAuthenticated ? (
               <Button variant="ghost" size="sm" onClick={() => logout()}>
-                <LogOut className="w-4 h-4 mr-1" /> 로그아웃
+                <LogOut className="h-4 w-4" /> 로그아웃
               </Button>
             ) : (
               <Button variant="ghost" size="sm" onClick={() => navigate(getSupabaseLoginRoute(navigator.userAgent))}>
-                <LogIn className="w-4 h-4 mr-1" /> 로그인 · 가입
+                <LogIn className="h-4 w-4" /> 로그인 · 가입
               </Button>
             )}
             {isAuthenticated && user?.role === "admin" && (
               <Button variant="ghost" size="sm" asChild>
-                <Link href="/admin"><Settings className="w-4 h-4 mr-1" /> 관리</Link>
+                <Link href="/admin"><Settings className="h-4 w-4" /> 관리</Link>
               </Button>
             )}
-            <Button variant="ghost" size="icon" className="w-9 h-9 opacity-80 hover:opacity-100" asChild>
-              <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label="명작무료웹툰 열기" title="웹툰"><BookImage className="w-4 h-4" /></a>
+            <Button variant="ghost" size="icon" asChild>
+              <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label="명작무료웹툰 열기" title="명작무료웹툰">
+                <BookImage className="h-5 w-5" />
+              </a>
             </Button>
-          </div>
+          </nav>
         </div>
       </header>
 
-      {/* Announcement Banner */}
-      <div className="bg-secondary/70 border-b border-border">
-        <div className="container py-2 text-center">
-          <p className="text-sm text-foreground">한국문학·고전문학 명작을 무료 전자책으로 읽는 명작무료책방은 여러분의 후원과 구독으로 운영됩니다.</p>
-        </div>
-      </div>
-
-      {/* Search */}
-      <div className="container pt-4 pb-2">
-        <div className="flex gap-2 items-center">
-          <form onSubmit={handleSearch} className="flex gap-2 flex-1">
-            <Input
-              aria-label="제목 또는 작가명 검색"
-              maxLength={100}
-              placeholder="제목 또는 작가명으로 검색..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="flex-1 min-w-0 min-h-11"
-            />
+      {/* Hero and primary search keep title/author search behavior unchanged. */}
+      <section className="container library-hero-wrap" aria-label="명작무료책방 소개와 도서 검색">
+        <div className="library-hero">
+          <p className="library-kicker">KOREA LITERATURE LIBRARY · FREE TO READ</p>
+          <h2>좋은 책을 읽는 즐거움,<br />누구에게나 무료로.</h2>
+          <p className="library-hero-intro">
+            한국문학과 세계문학의 명작을 읽고, 듣고, 다시 만나는 문학 도서관입니다.<br className="hidden sm:block" />
+            회원가입 없이 바로 책을 펼쳐 보세요.
+          </p>
+          <form onSubmit={handleSearch} role="search" className="library-search-form">
+            <div className="library-search-field">
+              <Input
+                aria-label="제목 또는 작가명 검색"
+                maxLength={100}
+                placeholder="책 제목이나 작가 이름으로 검색"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </div>
             {(searchInput || hasSearch) && (
-              <Button type="button" variant="ghost" size="sm" className="min-h-11 px-2" onClick={clearSearch} aria-label="검색어 지우기" title="검색어 지우기">
-                <X className="w-4 h-4" />
+              <Button type="button" variant="ghost" size="sm" className="library-clear" onClick={clearSearch} aria-label="검색어 지우기" title="검색어 지우기">
+                <X className="h-4 w-4" />
               </Button>
             )}
-            <Button type="submit" size="sm" className="min-h-11 px-3" aria-label="도서 검색">
-              <Search className="w-4 h-4 mr-1" /> 검색
+            <Button type="submit" className="library-search-submit" aria-label="도서 검색">
+              <Search className="h-4 w-4" /> 검색
             </Button>
           </form>
-          <Button variant="outline" size="sm" className="min-h-11" onClick={() => setShowBookList(true)} aria-label="전체 도서 목록 열기">
-            <List className="w-4 h-4 mr-1" /> <span className="sm:hidden">목록</span><span className="hidden sm:inline">전체목록({getBookCountLabel(allBooks, allBooksError)})</span>
+          <div className="library-hero-bottom">
+            <span>무료 열람 · 다양한 문학 작품 · 모바일 편리한 읽기</span>
+            <a href="#catalog">작품 둘러보기 ↓</a>
+          </div>
+        </div>
+      </section>
+
+      {/* Easy-to-recognize category navigation. */}
+      <section className="container library-explore" aria-label="도서 분야 선택">
+        <div className="library-section-heading">
+          <div>
+            <p className="library-eyebrow">DISCOVER THE CLASSICS</p>
+            <h2 className="library-section-title">읽고 싶은 분야를 골라보세요</h2>
+          </div>
+          <Button variant="outline" className="min-h-11 border-[#c9d0c4] bg-[#fffdf8] text-[#315c4c] hover:bg-[#edf0e7]" onClick={() => setShowBookList(true)} aria-label="전체 도서 목록 열기">
+            <List className="h-4 w-4" />
+            전체목록 ({getBookCountLabel(allBooks, allBooksError)})
           </Button>
         </div>
-      </div>
-
-      {/* Genre Filter */}
-      <section className="container py-6">
-        <div className="flex gap-2 flex-wrap">
+        <div className="library-category-buttons" role="group" aria-label="도서 대분류">
           {GENRES.map((g) => (
-            <Button
-              key={g.label}
-              variant={genre === g.value ? "default" : "outline"}
-              size="sm"
-              onClick={() => setGenre(g.value)}
-              aria-pressed={genre === g.value}
-            >
+            <button type="button" key={g.label} onClick={() => setGenre(g.value)} aria-pressed={genre === g.value}>
               {g.label}
-            </Button>
+            </button>
           ))}
         </div>
         {genre === "creative" && (
-          <div className="mt-4 space-y-3"><p className="text-sm text-muted-foreground">회원들이 직접 쓴 작품입니다. 회원가입 없이 바로 읽을 수 있습니다.</p><div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground mr-1">장르:</span>
-            <Button size="sm" variant={creativeGenre === undefined ? "secondary" : "outline"} onClick={() => setCreativeGenre(undefined)}>전체</Button>
-            {CREATIVE_GENRES.map((item) => (
-              <Button key={item.value} size="sm" variant={creativeGenre === item.value ? "secondary" : "outline"} onClick={() => setCreativeGenre(item.value)}>
-                {item.label}
-              </Button>
-            ))}
-            <Button size="sm" className="ml-1" asChild>
-              <Link href="/creative"><PenLine className="w-4 h-4 mr-1" /> 내 작품 올리기 · 내 작품 관리</Link>
+          <div className="library-subgenre">
+            <p className="mb-3 text-sm text-[#526c5d]">회원들이 직접 쓴 작품입니다. 누구나 무료로 읽을 수 있습니다.</p>
+            <div className="library-category-buttons" role="group" aria-label="창작 작품 장르">
+              <button type="button" aria-pressed={creativeGenre === undefined} onClick={() => setCreativeGenre(undefined)}>전체</button>
+              {CREATIVE_GENRES.map((item) => (
+                <button type="button" key={item.value} aria-pressed={creativeGenre === item.value} onClick={() => setCreativeGenre(item.value)}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <Button size="sm" className="mt-3 min-h-11 bg-[#315c4c] hover:bg-[#254b3b]" asChild>
+              <Link href="/creative"><PenLine className="h-4 w-4" /> 내 작품 올리기 · 내 작품 관리</Link>
             </Button>
-          </div></div>
+          </div>
         )}
       </section>
 
-      {/* Book Grid */}
-      <section className="container pb-12">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-            {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : `${books?.length ?? 0}권의 도서${hasSearch ? ` · “${search}” 검색 결과` : ""}`}
-          </p>
-          <label className="flex items-center gap-2 text-sm text-foreground">
+      <section id="catalog" className="container library-catalog" aria-label="도서 목록">
+        <div className="library-catalog-bar">
+          <div>
+            <p className="library-eyebrow">YOUR READING JOURNEY</p>
+            <h2 className="library-section-title">문학 작품 둘러보기</h2>
+            <p role="status" aria-live="polite" className="mt-2 text-sm text-[#63736a]">
+              {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : (books?.length ?? 0) + "권의 도서" + (hasSearch ? " · “" + search + "” 검색 결과" : "")}
+            </p>
+          </div>
+          <label className="library-sort">
             <span>정렬</span>
-            <select aria-label="도서 정렬" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)} className="min-h-11 rounded-md border border-input bg-background px-3 text-sm">
+            <select aria-label="도서 정렬" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as CatalogSortOrder)}>
               <option value="default">기본순</option>
               <option value="title">제목 가나다순</option>
               <option value="author">작가 가나다순</option>
             </select>
           </label>
         </div>
+
         {isLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="h-48 bg-muted animate-pulse rounded-lg" />
+          <div className="library-book-grid" role="status" aria-label="도서 목록 불러오는 중">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <div key={i} className="aspect-[3/4] animate-pulse rounded-xl bg-[#e9e3d6]" />
             ))}
           </div>
         ) : booksError ? (
-          <div className="text-center py-16 text-muted-foreground">
-            <BookOpen className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p className="mb-4">도서 목록을 불러오는 데 시간이 걸리고 있습니다.</p>
-            <p className="text-sm mb-5">잠시 후 다시 시도하거나 아래 버튼을 눌러 새로 불러와 주세요.</p>
-            <Button variant="outline" onClick={() => refetchBooks()}>다시 불러오기</Button>
+          <div className="rounded-xl border border-[#dfd8c9] bg-[#fffdf8] py-16 text-center text-[#63736a]">
+            <BookOpen className="mx-auto mb-4 h-10 w-10 opacity-50" />
+            <p className="mb-3 font-semibold">도서 목록을 불러오지 못했습니다.</p>
+            <p className="mb-5 text-sm">잠시 후 다시 시도해 주세요.</p>
+            <Button variant="outline" className="min-h-11" onClick={() => refetchBooks()}>다시 불러오기</Button>
           </div>
         ) : books && books.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="library-book-grid">
             {sortedBooks.map((book) => (
-              <div key={book.id} className="border border-border rounded-lg p-5 bg-card hover:shadow-md transition-shadow">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs px-2 py-0.5 rounded bg-secondary text-secondary-foreground">
-                      {book.genre === "classic" ? "고전" : book.genre === "modern" ? "현대" : book.genre === "creative" ? "창작" : "해외"}
-                    </span>
-                    {book.genre === "creative" && book.creativeGenre && (
-                      <span className="text-xs px-2 py-0.5 rounded bg-primary/10 text-primary">
-                        {CREATIVE_GENRE_LABELS[book.creativeGenre]}
-                      </span>
+              <article key={book.id} className="library-book-card">
+                <Link href={"/read/" + book.id} className="library-book-cover-link" aria-label={book.title + " 읽기"}>
+                  <div className="library-book-cover" data-genre={book.genre}>
+                    {book.coverUrl ? (
+                      <img className="library-cover-art" src={book.coverUrl} alt="" loading="lazy" />
+                    ) : (
+                      <>
+                        <span className="library-cover-kicker" aria-hidden="true">명작무료책방 · {book.genre === "classic" ? "고전" : book.genre === "modern" ? "현대" : book.genre === "creative" ? "창작" : "세계문학"}</span>
+                        <span className="library-cover-main" aria-hidden="true">
+                          <span className="library-cover-title">{book.title}</span>
+                          <span className="library-cover-divider" />
+                          <span className="library-cover-author">{book.author}</span>
+                        </span>
+                        <span className="library-cover-kicker" aria-hidden="true">KOREALIB · FREE BOOKS</span>
+                      </>
                     )}
-                    <span className="text-sm text-muted-foreground">{book.author}</span>
+                  </div>
+                </Link>
+                <div className="library-book-body">
+                  <p className="library-book-tag">
+                    {book.genre === "classic" ? "고전문학" : book.genre === "modern" ? "한국 현대문학" : book.genre === "creative" ? "회원 창작" : "해외문학"}
+                    {book.genre === "creative" && book.creativeGenre ? " · " + CREATIVE_GENRE_LABELS[book.creativeGenre] : ""}
+                  </p>
+                  <h3 className="library-book-name">{book.title}</h3>
+                  <p className="library-book-author">{book.author}</p>
+                  {book.description && <p className="library-book-description">{book.description}</p>}
+                  <div className="library-book-actions">
+                    <Link href={"/read/" + book.id} className="library-read-button"><BookOpen className="h-4 w-4" /> 책 읽기</Link>
+                    {book.youtubeUrl && (
+                      <a href={book.youtubeUrl} target="_blank" rel="noopener noreferrer" aria-label={book.title + " 오디오북 듣기"}>
+                        <Youtube className="h-4 w-4" /> 듣기
+                      </a>
+                    )}
+                    {book.webtoonUrl && (
+                      <a href={book.webtoonUrl} target="_blank" rel="noopener noreferrer" aria-label={book.title + " 웹툰 보기"}>
+                        <Palette className="h-4 w-4" /> 웹툰
+                      </a>
+                    )}
                   </div>
                 </div>
-                <h3 className="text-lg font-semibold text-foreground mb-1 font-serif">{book.title}</h3>
-                {book.description && (
-                  <p className="text-sm text-muted-foreground mb-3">{book.description}</p>
-                )}
-                <div className="flex flex-row flex-wrap gap-2">
-                  <Link href={`/read/${book.id}`} className="inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-all disabled:pointer-events-none disabled:opacity-50 border bg-transparent shadow-xs hover:bg-accent hover:text-accent-foreground h-8 rounded-md px-3 text-xs flex-1">
-                      <BookOpen className="w-4 h-4" /> 읽기
-                  </Link>
-                 {book.youtubeUrl && (
-                   <a href={book.youtubeUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-1 whitespace-nowrap font-medium transition-all border bg-transparent shadow-xs hover:bg-red-50 hover:text-red-600 text-red-500 h-8 rounded-md px-3 text-xs flex-1">
-                     <Youtube className="w-4 h-4" /> 오디오북 듣기
-                   </a>
-                 )}
-                  {book.webtoonUrl && (
-                    <a href={book.webtoonUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-1 whitespace-nowrap font-medium transition-all border bg-transparent shadow-xs hover:bg-purple-50 hover:text-purple-600 text-purple-500 h-8 rounded-md px-3 text-xs flex-1">
-                      <Palette className="w-4 h-4" /> 웹툰 보기
-                    </a>
-                  )}
-                </div>
-              </div>
+              </article>
             ))}
           </div>
         ) : shouldShowEmptyBooks(books, booksError) ? (
-          <div className="text-center py-16 text-muted-foreground" role="status">
-            <BookOpen className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p>{hasSearch ? "검색 결과가 없습니다." : genre ? "선택한 분류에 등록된 도서가 없습니다." : "등록된 도서가 없습니다."}</p>
+          <div role="status" className="rounded-xl border border-[#dfd8c9] bg-[#fffdf8] py-16 text-center text-[#63736a]">
+            <BookOpen className="mx-auto mb-4 h-10 w-10 opacity-50" />
+            <p className="font-semibold">
+              {hasSearch ? "검색 결과가 없습니다." : genre ? "선택한 분류에 등록된 도서가 없습니다." : "등록된 도서가 없습니다."}
+            </p>
             {hasSearch && (
               <div className="mt-4 space-y-3">
                 <p className="text-sm">다른 제목이나 작가 이름으로 검색해 보세요.</p>
-                <Button variant="outline" onClick={clearSearch}>검색 초기화</Button>
+                <Button variant="outline" className="min-h-11" onClick={clearSearch}>검색 초기화</Button>
               </div>
             )}
           </div>
