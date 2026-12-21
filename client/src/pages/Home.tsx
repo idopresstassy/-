@@ -210,13 +210,40 @@ export default function Home() {
             </button>
           ))}
         </div>
+        {genre === "foreign" && (
+          <div className="library-foreign-filters">
+            <p className="library-foreign-help">국가별로 골라보고, 작가를 선택해 작품을 더 쉽게 찾으세요.</p>
+            <div className="library-category-buttons library-country-buttons" role="group" aria-label="해외문학 국가 선택">
+              {FOREIGN_REGIONS.map(item => {
+                const count = item.value === "all"
+                  ? (books?.length ?? 0)
+                  : (books ?? []).filter(book => getForeignRegion(book.author) === item.value).length;
+                return (
+                  <button key={item.value} type="button" aria-pressed={foreignRegion === item.value}
+                    onClick={() => { setForeignRegion(item.value); setForeignAuthor(""); setCatalogPage(0); }}>
+                    {item.label}{books && <span className="library-country-count"> {count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <label className="library-author-picker">
+              <span>작가별 찾기</span>
+              <select aria-label="해외문학 작가 선택" value={effectiveForeignAuthor}
+                onChange={event => { setForeignAuthor(event.target.value); setCatalogPage(0); }}>
+                <option value="">모든 작가</option>
+                {foreignAuthors.map(author => <option key={author} value={author}>{author}</option>)}
+              </select>
+            </label>
+            <p className="library-foreign-note">국가가 명확하지 않은 작가는 ‘기타 국가’에서 찾을 수 있습니다.</p>
+          </div>
+        )}
         {genre === "creative" && (
           <div className="library-subgenre">
             <p className="mb-3 text-sm text-[#526c5d]">회원들이 직접 쓴 작품입니다. 누구나 무료로 읽을 수 있습니다.</p>
             <div className="library-category-buttons" role="group" aria-label="창작 작품 장르">
-              <button type="button" aria-pressed={creativeGenre === undefined} onClick={() => setCreativeGenre(undefined)}>전체</button>
+              <button type="button" aria-pressed={creativeGenre === undefined} onClick={() => { setCreativeGenre(undefined); setCatalogPage(0); }}>전체</button>
               {CREATIVE_GENRES.map((item) => (
-                <button type="button" key={item.value} aria-pressed={creativeGenre === item.value} onClick={() => setCreativeGenre(item.value)}>
+                <button type="button" key={item.value} aria-pressed={creativeGenre === item.value} onClick={() => { setCreativeGenre(item.value); setCatalogPage(0); }}>
                   {item.label}
                 </button>
               ))}
@@ -234,13 +261,14 @@ export default function Home() {
             <p className="library-eyebrow">YOUR READING JOURNEY</p>
             <h2 className="library-section-title">문학 작품 둘러보기</h2>
             <p role="status" aria-live="polite" className="mt-2 text-sm text-[#63736a]">
-              {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : (books?.length ?? 0) + "권의 도서" + (hasSearch ? " · “" + search + "” 검색 결과" : "")}
+              {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : sortedBooks.length + "권의 도서" + (hasSearch ? " · “" + search + "” 검색 결과" : "")}
+              {!isLoading && !booksError && sortedBooks.length > 0 && " · " + (pagedBooks.start + 1) + "–" + pagedBooks.end + "권 표시"}
             </p>
             <p className="library-listening-guide">책 읽기: 본문과 뷰어 낭독 이용 · 오디오북: 별도 녹음 콘텐츠</p>
           </div>
           <label className="library-sort">
             <span>정렬</span>
-            <select aria-label="도서 정렬" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as CatalogSortOrder)}>
+            <select aria-label="도서 정렬" value={sortOrder} onChange={(e) => { setSortOrder(e.target.value as CatalogSortOrder); setCatalogPage(0); }}>
               <option value="default">기본순</option>
               <option value="title">제목 가나다순</option>
               <option value="author">작가 가나다순</option>
