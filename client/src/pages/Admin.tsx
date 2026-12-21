@@ -960,11 +960,11 @@ function EmailTab() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState<{ success: boolean; sentCount?: number; message?: string } | null>(null);
+  const [result, setResult] = useState<{ success: boolean; recipientCount?: number; message?: string } | null>(null);
 
   const sendEmail = trpc.admin.sendBulkEmail.useMutation({
     onSuccess: (data) => {
-      setResult({ success: true, sentCount: data.sentCount });
+      setResult({ success: true, recipientCount: data.recipientCount });
       setSubject("");
       setBody("");
     },
@@ -978,7 +978,7 @@ function EmailTab() {
       alert("제목과 내용을 모두 입력해주세요.");
       return;
     }
-    if (!confirm(`전체 회원에게 홍보 메일을 발송하시겠습니까?\n\n제목: ${subject}`)) return;
+    if (!confirm(`관리자에게 회원 홍보 메일 발송 요청 초안을 전달할까요?\n회원에게 실제 이메일이 발송되지는 않습니다.\n\n제목: ${subject}`)) return;
     setSending(true);
     setResult(null);
     try {
@@ -991,9 +991,9 @@ function EmailTab() {
   return (
     <div className="space-y-6">
       <section className="border border-border rounded-lg p-6 bg-card">
-        <h2 className="text-lg font-bold mb-4">📧 전체 홍보 메일 발송</h2>
+        <h2 className="text-lg font-bold mb-4">📧 회원 메일 발송 요청</h2>
         <p className="text-sm text-muted-foreground mb-4">
-          가입된 모든 회원의 이메일로 홍보 메일을 일괄 발송합니다.
+          현재 직접 메일 발송 기능은 연결되지 않았습니다. 여기서 작성한 내용은 관리자에게 알림으로 전달되며 회원에게 실제 이메일이 발송되지는 않습니다.
         </p>
 
         <div className="space-y-4">
@@ -1015,16 +1015,16 @@ function EmailTab() {
             />
           </div>
           <Button onClick={handleSend} disabled={sending || !subject.trim() || !body.trim()} className="gap-2">
-            {sending ? (<><Loader2 className="w-4 h-4 animate-spin" />발송 중...</>) : (<><Send className="w-4 h-4" />전체 발송</>)}
+            {sending ? (<><Loader2 className="w-4 h-4 animate-spin" />요청 전달 중...</>) : (<><Send className="w-4 h-4" />관리자에게 발송 요청 전달</>)}
           </Button>
         </div>
 
         {result && (
           <div className={`mt-4 p-4 rounded-lg ${result.success ? "bg-green-50 border border-green-200" : "bg-destructive/10 border border-destructive/30"}`}>
             {result.success ? (
-              <p className="text-sm text-green-800">✅ {result.sentCount}명에게 메일이 발송되었습니다.</p>
+              <p className="text-sm text-green-800">✅ 관리자에게 발송 요청이 전달되었습니다. 예상 대상 {result.recipientCount}명이며, 실제 회원 메일은 발송되지 않았습니다.</p>
             ) : (
-              <p className="text-sm text-destructive">❌ 발송 실패: {result.message}</p>
+              <p className="text-sm text-destructive">❌ 요청 전달 실패: {result.message}</p>
             )}
           </div>
         )}
