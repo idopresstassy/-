@@ -68,6 +68,10 @@ const { chromium } = require("playwright");
     await step("bookshelf navigation and return button", async () => {
       await page.getByRole("link", { name: "내 책장" }).click();
       await page.getByRole("heading", { name: "내 책장" }).waitFor();
+      assert.equal(await page.locator(".library-bookshelf").count(), 1);
+      const headerColor = await page.locator(".bookshelf-header").evaluate((el) => getComputedStyle(el).borderBottomColor);
+      assert.ok(headerColor !== "rgba(0, 0, 0, 0)");
+      await page.getByRole("heading", { name: "내가 저장한 책" }).waitFor();
       await page.getByRole("button", { name: "도서 목록으로 돌아가기" }).click();
       await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
     });
@@ -89,6 +93,49 @@ const { chromium } = require("playwright");
       await page.getByRole("button", { name: "목록으로 돌아가기" }).waitFor({ timeout: 20000 });
       await page.getByRole("button", { name: "목록으로 돌아가기" }).click();
       await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
+    });
+    await step("reader retains controls with scoped light/sepia theme", async () => {
+      const fixtureContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ko-KR", serviceWorkers: "block" });
+      const fixturePage = await fixtureContext.newPage();
+      fixturePage.on("pageerror", (error) => console.error("Reader fixture JS exception:", error.message));
+      try {
+        await fixturePage.addInitScript(() => localStorage.setItem("book_view_9004", "1"));
+        const book = {
+          id: 9004, title: "전자책 읽기 테스트", author: "명작무료책방",
+          genre: "classic", description: "테스트 도서",
+          content: "책장을 펼쳤습니다. 첫 문장을 읽습니다.\n두 번째 문장도 여기에 있습니다.\n세 번째 문장입니다.",
+          googleDriveUrl: null, tableOfContents: "첫 문장", studyMaterial: "",
+        };
+        await fixturePage.route("**/api/trpc/**", async (route) => {
+          const req = route.request();
+          if (req.method() !== "GET") {
+            return route.fulfill({ status: 200, contentType: "application/json", body: '{"result":{"data":{"json":{"success":true}}}}' });
+          }
+          const url = new URL(req.url());
+          const names = url.pathname.split("/api/trpc/")[1]?.split(",") ?? [];
+          const result = names.map((name) => ({
+            result: { data: { json: name === "books.getById" ? book : null } },
+          }));
+          await route.fulfill({
+            status: 200, contentType: "application/json",
+            body: JSON.stringify(url.searchParams.get("batch") === "1" ? result : result[0]),
+          });
+        });
+        await fixturePage.goto(base + "/read/9004", { waitUntil: "domcontentloaded", timeout: 30000 });
+        await fixturePage.locator(".reader-shell.reader-premium").waitFor({ timeout: 10000 }).catch(async (error) => {
+          console.error("Reader fixture body:", (await fixturePage.locator("body").innerText()).slice(0, 1500));
+          console.error("Reader fixture URL:", fixturePage.url());
+          throw error;
+        });
+        await fixturePage.getByRole("button", { name: "뷰어 낭독 듣기" }).waitFor();
+        await fixturePage.getByRole("button", { name: "읽기 설정" }).click();
+        await fixturePage.getByRole("heading", { name: "읽기 설정" }).waitFor();
+        await fixturePage.getByRole("button", { name: "읽기 설정 닫기" }).click();
+        await fixturePage.getByRole("button", { name: "책 목록으로" }).click();
+        await fixturePage.getByRole("heading", { name: "명작무료책방" }).waitFor();
+      } finally {
+        await fixtureContext.close();
+      }
     });
     await step("single-book rows and distinct external audiobook buttons", async () => {
       const fixturePage = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "ko-KR" });
