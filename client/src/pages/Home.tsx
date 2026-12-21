@@ -1,6 +1,5 @@
 import "@/styles/premiumLibrary.css";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { CommunityNav } from "@/components/Community";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
@@ -13,7 +12,7 @@ import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
 import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation } from "wouter";
-import { BookOpen, Heart, Search, Youtube, LogIn, LogOut, Settings, List, X, Library, BookImage, Palette, PenLine } from "lucide-react";
+import { BookOpen, Heart, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, BookImage, Palette, PenLine, MessageSquare } from "lucide-react";
 
 const GENRES = [
   { value: undefined, label: "전체" },
@@ -73,24 +72,28 @@ export default function Home() {
 
   return (
     <div className="premium-library min-h-screen">
-      {/* Classic premium library header: navigation stays available without login. */}
+      {/* Keep primary reading destinations together; account/help actions stay secondary. */}
       <header className="library-header">
         <div className="container library-header-inner">
           <Link href="/" className="library-brand">
             <img src={BRAND_LOGO_URL} alt="" />
             <h1 className="library-brand-title">명작무료책방</h1>
           </Link>
-          <nav className="library-nav" aria-label="주요 메뉴">
-            <Button variant="ghost" size="sm" asChild>
-              <a href="#catalog"><Search className="h-4 w-4" /> 도서 찾기</a>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/bookshelf"><Library className="h-4 w-4" /> 내 책장</Link>
-            </Button>
-            <CommunityNav />
-            <Button variant="ghost" size="sm" onClick={() => setShowDonation(true)}>
-              <Heart className="h-4 w-4" /> 후원
-            </Button>
+          <nav className="library-main-nav" aria-label="책방 주요 메뉴">
+            <a href="#catalog" className="library-main-link library-main-link-featured">
+              <BookOpen className="h-4 w-4" /> 도서 보기
+            </a>
+            <Link href="/bookshelf" className="library-main-link">
+              <Library className="h-4 w-4" /> 내 책장
+            </Link>
+            <Link href="/community" className="library-main-link">
+              <MessageSquare className="h-4 w-4" /> 독자마당
+            </Link>
+            <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" className="library-main-link">
+              <BookImage className="h-4 w-4" /> 무료웹툰
+            </a>
+          </nav>
+          <div className="library-account-nav">
             {isAuthenticated ? (
               <Button variant="ghost" size="sm" onClick={() => logout()}>
                 <LogOut className="h-4 w-4" /> 로그아웃
@@ -105,12 +108,7 @@ export default function Home() {
                 <Link href="/admin"><Settings className="h-4 w-4" /> 관리</Link>
               </Button>
             )}
-            <Button variant="ghost" size="icon" asChild>
-              <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label="명작무료웹툰 열기" title="명작무료웹툰">
-                <BookImage className="h-5 w-5" />
-              </a>
-            </Button>
-          </nav>
+          </div>
         </div>
       </header>
 
@@ -222,7 +220,7 @@ export default function Home() {
           <div className="library-book-grid">
             {sortedBooks.map((book) => (
               <article key={book.id} className="library-book-card">
-                <Link href={"/read/" + book.id} className="library-book-cover-link" aria-label={book.title + " 읽기"}>
+                <Link href={"/read/" + book.id} className="library-book-cover-link" aria-label={book.title + " 책 읽기"}>
                   <div className="library-book-cover" data-genre={book.genre}>
                     {book.coverUrl ? (
                       <img className="library-cover-art" src={book.coverUrl} alt="" loading="lazy" />
@@ -247,11 +245,13 @@ export default function Home() {
                   <h3 className="library-book-name">{book.title}</h3>
                   <p className="library-book-author">{book.author}</p>
                   {book.description && <p className="library-book-description">{book.description}</p>}
-                  <div className="library-book-actions">
-                    <Link href={"/read/" + book.id} className="library-read-button"><BookOpen className="h-4 w-4" /> 책 읽기</Link>
+                  <div className="library-book-actions" aria-label={book.title + " 이용 방법"}>
+                    <Link href={"/read/" + book.id} className="library-read-button">
+                      <BookOpen className="h-4 w-4" /> 책 읽기
+                    </Link>
                     {book.youtubeUrl && (
-                      <a href={book.youtubeUrl} target="_blank" rel="noopener noreferrer" aria-label={book.title + " 오디오북 듣기"}>
-                        <Youtube className="h-4 w-4" /> 듣기
+                      <a href={book.youtubeUrl} target="_blank" rel="noopener noreferrer" className="library-audiobook-button" aria-label={book.title + " 외부 오디오북 열기"}>
+                        <Headphones className="h-4 w-4" /> 오디오북
                       </a>
                     )}
                     {book.webtoonUrl && (
@@ -360,7 +360,8 @@ export default function Home() {
       {/* Footer */}
       <footer className="library-footer">
         <div className="container flex flex-col items-center gap-1 py-6 text-center text-xs text-muted-foreground">
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <button type="button" className="min-h-11 font-semibold underline hover:text-[#315c4c]" onClick={() => setShowDonation(true)}>책방 후원 안내</button>
             <Link href="/privacy" className="underline hover:text-foreground">개인정보처리방침</Link>
             <Link href="/privacy#account-deletion" className="underline hover:text-foreground">회원 탈퇴·정보 삭제</Link>
             <a href="mailto:idopublishingcompan@gmail.com" className="underline hover:text-foreground">문의 idopublishingcompan@gmail.com</a>
