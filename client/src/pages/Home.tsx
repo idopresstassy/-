@@ -11,7 +11,7 @@ import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
 import { CATALOG_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FOREIGN_REGIONS, getForeignRegion, sliceCatalogPage, type ForeignRegion } from "@/lib/foreignCatalog";
 import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { BookOpen, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, BookImage, Palette, PenLine, MessageSquare } from "lucide-react";
 
@@ -37,12 +37,21 @@ export default function Home() {
   const [catalogPage, setCatalogPage] = useState(initialCatalog.page ?? 0);
   const [fullListSearch, setFullListSearch] = useState("");
   const [fullListPage, setFullListPage] = useState(0);
+  const fullListScrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     saveCatalogState({ genre, creativeGenre, search, searchInput,
       ...(genre === "foreign" ? { foreignRegion, foreignAuthor } : {}), page: catalogPage });
   }, [genre, creativeGenre, search, searchInput, foreignRegion, foreignAuthor, catalogPage]);
   const [showDonation, setShowDonation] = useState(false);
   const [showBookList, setShowBookList] = useState(false);
+  // The modal keeps its scroll container mounted when changing pages.
+  // Reset it before painting so each page starts at the first book, not at the
+  // old page\'s scroll position (also when searching or reopening the dialog).
+  useLayoutEffect(() => {
+    if (showBookList && fullListScrollRef.current) {
+      fullListScrollRef.current.scrollTop = 0;
+    }
+  }, [showBookList, fullListPage, fullListSearch]);
   useEffect(() => {
     if (!showBookList && !showDonation) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -435,7 +444,7 @@ export default function Home() {
                   fullListMatches.length + "권 · " + (fullListMatches.length ? (fullListResults.start + 1) + "–" + fullListResults.end + "권 표시" : "결과 없음")}
               </p>
             </div>
-            <div className="overflow-y-auto p-3">
+            <div ref={fullListScrollRef} data-testid="full-list-scroll" className="overflow-y-auto p-3">
               {allBooksError ? (
                 <div className="text-center py-8 text-muted-foreground">
                   <p className="mb-4">전체 목록을 불러오지 못했습니다.</p>
