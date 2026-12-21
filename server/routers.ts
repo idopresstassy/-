@@ -251,16 +251,12 @@ export const appRouter = router({
       deleteLegacy: adminProcedure.mutation(async () => deleteLegacyBookAudioCache()),
     }),
     stats: adminProcedure.query(async () => {
-      const [totalUsers, todayVisitors, weeklyVisitors, monthlyVisitors, yearlyVisitors, dailyVisitors, popularBooks] = await Promise.all([
+      const [totalUsers, visits, popularBooks] = await Promise.all([
         db.getTotalUserCount(),
-        db.getTodayVisitorCount(),
-        db.getWeeklyVisitorCount(),
-        db.getMonthlyVisitorCount(),
-        db.getYearlyVisitorCount(),
-        db.getDailyVisitorCounts(14),
+        db.getVisitorStatistics(),
         db.getPopularBooks(50),
       ]);
-      return { totalUsers, todayVisitors, weeklyVisitors, monthlyVisitors, yearlyVisitors, dailyVisitors, popularBooks };
+      return { totalUsers, ...visits, popularBooks };
     }),
 
     users: adminProcedure.query(async () => {
