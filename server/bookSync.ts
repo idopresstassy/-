@@ -7,7 +7,9 @@ import { getSupabaseAdmin } from "./supabase";
 
 const MAX_BOOK_BYTES = 2_000_000;
 const MIN_BOOK_CHARS = 200;
-const MAX_PILOT_BOOKS = 10;
+export const MAX_PILOT_BOOKS = 50;
+// Fetch at most three Google Docs simultaneously to avoid bursts and slow 50-book scans.
+export const BOOK_SYNC_CONCURRENCY = 3;
 export const BOOK_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 export type SyncOutcome = "updated" | "unchanged" | "skipped" | "failed";
@@ -82,10 +84,10 @@ export async function listBookSyncPilot() {
     .select("book_id,source_doc_id,enabled,last_hash,last_status,last_checked_at,last_synced_at,last_error,last_chars")
     .order("book_id", { ascending: true }).limit(MAX_PILOT_BOOKS + 1);
   if (error) throw error;
-  if ((rows?.length ?? 0) > MAX_PILOT_BOOKS) throw new Error("시험 대상이 10권을 초과했습니다.");
+  if ((rows?.length ?? 0) > MAX_PILOT_BOOKS) throw new Error("시험 대상이 50권을 초과했습니다.");
   const ids = (rows ?? []).map(x => x.book_id);
   const { data: books, error: booksError } = ids.length
-    ? await db.from("books").select("id,title,author,source_url,content").in("id", ids)
+    ? await db.from("books").select("id,title,author,source_url").in("id", ids)
     : { data: [], error: null };
   if (booksError) throw booksError;
   const byId = new Map((books ?? []).map(row => [Number(row.id), row]));
@@ -96,7 +98,7 @@ export async function listBookSyncPilot() {
       title: book?.title ?? "삭제된 도서",
       author: book?.author ?? "",
       enabled: row.enabled,
-      hasCachedContent: Boolean(book?.content?.trim()),
+      hasCachedContent: Boolean((row.last_chars ?? 0) > 0),
       status: row.last_status,
       checkedAt: row.last_checked_at,
       syncedAt: row.last_synced_at,
@@ -178,11 +180,22 @@ export async function syncPilotBooks() {
   active = true;
   try {
     const pilot = await listBookSyncPilot();
-    const results: BookSyncResult[] = [];
-    for (const row of pilot) {
-      if (!row.enabled) continue;
-      results.push(await syncOnePilotBook(row.bookId));
-    }
+    const targets = pilot.filter(row => row.enabled);
+    const results: BookSyncResult[] = new Array(targets.length);
+    // Bounded concurrency; keep the output in stable book order.
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < targets.length) {
+        const index = cursor++;
+        try {
+          results[index] = await syncOnePilotBook(targets[index].bookId);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "동기화 중 예상치 못한 오류";
+          results[index] = { bookId: targets[index].bookId, status: "failed", message };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BOOK_SYNC_CONCURRENCY, targets.length) }, worker));
     return { running: false, results };
   } finally {
     active = false;
@@ -198,7 +211,7 @@ export function startBookSyncScheduler() {
     console.info("[book-sync] five-minute scheduler disabled");
     return;
   }
-  console.info("[book-sync] 10-book pilot enabled; interval=5min");
+  console.info("[book-sync] 50-book pilot enabled; interval=5min; workers=" + BOOK_SYNC_CONCURRENCY);
   const run = () => {
     void syncPilotBooks().then(result => {
       const counts: Record<string, number> = {};
@@ -206,7 +219,7 @@ export function startBookSyncScheduler() {
       console.info("[book-sync] check finished", counts);
     }).catch(error => console.error("[book-sync] scheduled check failed:", error));
   };
-  // On initial activation, populate the ten pilot books without waiting for the
+  // On initial activation, populate only enrolled books without waiting for the
   // first interval. Future checks run every five minutes.
   run();
   const timer = setInterval(run, BOOK_SYNC_INTERVAL_MS);
