@@ -99,6 +99,9 @@ const { chromium } = require("playwright");
         { id: 9002, title: "동백꽃", author: "김유정", genre: "modern",
           description: "시골 청춘의 풋풋한 사랑과 해학을 담은 단편입니다.",
           coverUrl: null, youtubeUrl: null, webtoonUrl: null, creativeGenre: null },
+        { id: 9003, title: "봄봄", author: "김유정", genre: "modern",
+          description: "농촌을 배경으로 하는 유쾌한 이야기입니다.",
+          coverUrl: null, youtubeUrl: "https://www.youtube.com/watch?v=fixture", webtoonUrl: "https://koreawebtoon.com/", creativeGenre: null },
       ];
       try {
         await fixturePage.route("**/api/trpc/**", async (route) => {
@@ -111,8 +114,8 @@ const { chromium } = require("playwright");
         });
         await fixturePage.goto(base + "/", { waitUntil: "domcontentloaded", timeout: 30000 });
         const cards = fixturePage.locator("article.library-book-card");
-        await cards.nth(1).waitFor({ timeout: 15000 });
-        assert.equal(await cards.count(), 2);
+        await cards.nth(2).waitFor({ timeout: 15000 });
+        assert.equal(await cards.count(), 3);
         const first = await cards.nth(0).boundingBox();
         const second = await cards.nth(1).boundingBox();
         assert.ok(first && second);
@@ -124,6 +127,28 @@ const { chromium } = require("playwright");
         assert.equal(await cards.first().getByRole("link", { name: /외부 오디오북 열기/ }).count(), 1);
         assert.equal(await cards.nth(1).getByRole("link", { name: /외부 오디오북 열기/ }).count(), 0);
         assert.equal(await cards.first().getByRole("link", { name: "책 읽기", exact: true }).count(), 1);
+        for (const [index, expectedCount] of [2, 1, 3].entries()) {
+          const card = cards.nth(index);
+          const actions = card.locator(".library-book-actions");
+          assert.equal(await actions.getAttribute("data-action-count"), String(expectedCount));
+          const links = actions.locator("a");
+          assert.equal(await links.count(), expectedCount);
+          const cardBounds = await card.boundingBox();
+          const barBounds = await actions.boundingBox();
+          const coverBounds = await card.locator(".library-book-cover").boundingBox();
+          const textBounds = await card.locator(".library-book-body").boundingBox();
+          assert.ok(cardBounds && barBounds && coverBounds && textBounds);
+          assert.ok(barBounds.y >= Math.max(coverBounds.y + coverBounds.height, textBounds.y + textBounds.height) - 2,
+            "action strip must be below the cover and description");
+          assert.ok(Math.abs(barBounds.width - cardBounds.width) < 3, "action strip spans the entire card width");
+          assert.ok(barBounds.height >= 44, "action strip remains touch accessible");
+          for (let j = 0; j < expectedCount; j++) {
+            const linkBounds = await links.nth(j).boundingBox();
+            assert.ok(linkBounds);
+            assert.ok(Math.abs(linkBounds.width - barBounds.width / expectedCount) < 3,
+              "action buttons must share the full width equally");
+          }
+        }
         assert.equal(await fixturePage.getByRole("navigation", { name: "책방 주요 메뉴" }).getByRole("link").count(), 4);
         const bodyWidth = await fixturePage.evaluate(() => document.documentElement.scrollWidth);
         const screenWidth = await fixturePage.evaluate(() => document.documentElement.clientWidth);
