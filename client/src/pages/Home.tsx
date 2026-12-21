@@ -7,6 +7,7 @@ import { booksQueryOptions, getBookCountLabel, shouldShowEmptyBooks } from "@/li
 import { getSupabaseLoginRoute } from "@/lib/authNavigation";
 import { BRAND_LOGO_URL } from "@/lib/brand";
 import { readCatalogState, saveCatalogState } from "@/lib/catalogState";
+import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
 import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
 import { useState, useCallback, useEffect, useMemo } from "react";
@@ -29,7 +30,7 @@ export default function Home() {
   const [creativeGenre, setCreativeGenre] = useState(initialCatalog.creativeGenre);
   const [search, setSearch] = useState(initialCatalog.search);
   const [searchInput, setSearchInput] = useState(initialCatalog.searchInput);
-  const [sortOrder, setSortOrder] = useState<"default" | "title" | "author">("default");
+  const [sortOrder, setSortOrder] = useState<CatalogSortOrder>("default");
   useEffect(() => {
     saveCatalogState({ genre, creativeGenre, search, searchInput });
   }, [genre, creativeGenre, search, searchInput]);
@@ -44,12 +45,7 @@ export default function Home() {
     booksQueryOptions,
   );
   const { data: donation } = trpc.donation.get.useQuery();
-  const sortedBooks = useMemo(() => {
-    const items = [...(books ?? [])];
-    if (sortOrder === "title") items.sort((a, b) => a.title.localeCompare(b.title, "ko"));
-    if (sortOrder === "author") items.sort((a, b) => a.author.localeCompare(b.author, "ko") || a.title.localeCompare(b.title, "ko"));
-    return items;
-  }, [books, sortOrder]);
+  const sortedBooks = useMemo(() => sortCatalogBooks(books ?? [], sortOrder), [books, sortOrder]);
   const hasSearch = search.trim().length > 0;
 
   const handleSearch = (e: React.FormEvent) => {
