@@ -25,7 +25,7 @@ async function axe(page, label) {
     record("a11y:" + label, {
       violations: out.violations.map(v => ({
         rule: v.id, severity: v.impact, count: v.nodes.length,
-        samples: v.nodes.slice(0, 2).map(n => n.target.slice(0, 3)),
+        samples: v.nodes.slice(0, 6).map(n => ({ target: n.target.slice(0, 3), summary: n.failureSummary?.slice(0, 500), data: n.any?.map(x => x.data).slice(0, 2) })),
       })),
       incompleteCount: out.incomplete.length,
     });
@@ -178,8 +178,47 @@ async function goto(page, path, selector) {
       record("reader_settings", {
         opened: true, labels: (await page.locator("#reader-settings").innerText().catch(() => "")).slice(0, 750),
       });
+      await page.waitForTimeout(950); // Wait for the panel entrance animation before judging visual contrast.
       await page.screenshot({ path: "/tmp/ux-reader-settings.png" });
+      record("reader_settings_panel", await page.locator("#reader-settings").evaluate(el => ({ opacity: getComputedStyle(el).opacity, background: getComputedStyle(el).backgroundColor, width: Math.round(el.getBoundingClientRect().width), height: Math.round(el.getBoundingClientRect().height) })));
       await page.getByRole("button", { name: "읽기 설정 닫기" }).click();
+      const currentPageText = page.locator('.reader-footer [aria-label="현재 페이지"]');
+      try {
+        await currentPageText.waitFor({ timeout: 7000 });
+        const initial = await currentPageText.innerText();
+        await page.getByRole("button", { name: "다음 페이지" }).click();
+        await page.waitForTimeout(650);
+        const advanced = await currentPageText.innerText();
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+        await page.locator(".reader-shell").waitFor({ timeout: 30000 });
+        await page.waitForTimeout(2200);
+        const resumed = await currentPageText.innerText();
+        record("anonymous_reading_resume", { initial, advanced, afterReload: resumed });
+      } catch (error) {
+        record("anonymous_reading_resume", { audit_error: String(error).slice(0, 300) });
+      }
+      const badPage = await ctx.newPage();
+      await protectWrites(badPage);
+      await badPage.route("**/api/trpc/**", async route => {
+        if (route.request().method() === "GET" && route.request().url().includes("books.fetchGoogleDriveContent")) {
+          return route.fulfill({ status: 503, contentType: "application/json",
+            body: '{"error":{"json":{"message":"외부 문서 접근 오류","code":-32603,"data":{"code":"INTERNAL_SERVER_ERROR"}}}}' });
+        }
+        return route.continue();
+      });
+      try {
+        await goto(badPage, "/read/90001", ".reader-shell");
+        await badPage.waitForTimeout(8000);
+        const msg = (await badPage.locator(".reader-shell").innerText()).slice(0, 550);
+        record("google_drive_failure_simulation", {
+          message: msg, hasRetryButton: await badPage.getByRole("button", { name: /다시 불러오기/ }).count(),
+          stillLoading: await badPage.getByText("문서를 불러오는 중입니다...").count(),
+        });
+        await badPage.screenshot({ path: "/tmp/ux-google-drive-error.png" });
+      } catch (error) {
+        record("google_drive_failure_simulation", { audit_error: String(error).slice(0, 400) });
+      } finally { await badPage.close(); }
+
     } catch (error) {
       record("reader_real_book", { failure: String(error).slice(0, 500) });
     }
