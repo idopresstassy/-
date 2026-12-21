@@ -7,9 +7,10 @@ import { booksQueryOptions, getBookCountLabel, shouldShowEmptyBooks } from "@/li
 import { getSupabaseLoginRoute } from "@/lib/authNavigation";
 import { BRAND_LOGO_URL } from "@/lib/brand";
 import { readCatalogState, saveCatalogState } from "@/lib/catalogState";
+import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
 import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { BookOpen, Heart, Search, Youtube, LogIn, LogOut, Settings, List, X, Library, BookImage, Palette, PenLine } from "lucide-react";
 
@@ -29,11 +30,23 @@ export default function Home() {
   const [creativeGenre, setCreativeGenre] = useState(initialCatalog.creativeGenre);
   const [search, setSearch] = useState(initialCatalog.search);
   const [searchInput, setSearchInput] = useState(initialCatalog.searchInput);
+  const [sortOrder, setSortOrder] = useState<CatalogSortOrder>("default");
   useEffect(() => {
     saveCatalogState({ genre, creativeGenre, search, searchInput });
   }, [genre, creativeGenre, search, searchInput]);
   const [showDonation, setShowDonation] = useState(false);
   const [showBookList, setShowBookList] = useState(false);
+  useEffect(() => {
+    if (!showBookList && !showDonation) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowBookList(false);
+        setShowDonation(false);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showBookList, showDonation]);
 
   // 전체목록용 데이터 (필터 없이 전체)
   const { data: allBooks, isError: allBooksError, refetch: refetchAllBooks } = trpc.books.list.useQuery({}, booksQueryOptions);
@@ -43,10 +56,18 @@ export default function Home() {
     booksQueryOptions,
   );
   const { data: donation } = trpc.donation.get.useQuery();
+  const sortedBooks = useMemo(() => sortCatalogBooks(books ?? [], sortOrder), [books, sortOrder]);
+  const hasSearch = search.trim().length > 0;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setSearch(searchInput);
+    const term = searchInput.trim();
+    setSearchInput(term);
+    setSearch(term);
+  };
+  const clearSearch = () => {
+    setSearchInput("");
+    setSearch("");
   };
 
   return (
@@ -63,11 +84,9 @@ export default function Home() {
           </div>
           {/* Bottom row: Navigation */}
           <div className="flex flex-wrap items-center justify-center gap-1 pb-2 sm:gap-3">
-            <Link href="/bookshelf">
-              <Button variant="ghost" size="sm">
-                <Library className="w-4 h-4 mr-1" /> 내 책장
-              </Button>
-            </Link>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/bookshelf"><Library className="w-4 h-4 mr-1" /> 내 책장</Link>
+            </Button>
             <CommunityNav />
             <Button variant="ghost" size="sm" onClick={() => setShowDonation(true)}>
               <Heart className="w-4 h-4 mr-1" /> 후원
@@ -82,17 +101,13 @@ export default function Home() {
               </Button>
             )}
             {isAuthenticated && user?.role === "admin" && (
-              <Link href="/admin">
-                <Button variant="ghost" size="sm">
-                  <Settings className="w-4 h-4 mr-1" /> 관리
-                </Button>
-              </Link>
-            )}
-            <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" title="웹툰">
-              <Button variant="ghost" size="icon" className="w-8 h-8 opacity-60 hover:opacity-100">
-                <BookImage className="w-4 h-4" />
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/admin"><Settings className="w-4 h-4 mr-1" /> 관리</Link>
               </Button>
-            </a>
+            )}
+            <Button variant="ghost" size="icon" className="w-9 h-9 opacity-80 hover:opacity-100" asChild>
+              <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" aria-label="명작무료웹툰 열기" title="웹툰"><BookImage className="w-4 h-4" /></a>
+            </Button>
           </div>
         </div>
       </header>
@@ -110,16 +125,22 @@ export default function Home() {
           <form onSubmit={handleSearch} className="flex gap-2 flex-1">
             <Input
               aria-label="제목 또는 작가명 검색"
+              maxLength={100}
               placeholder="제목 또는 작가명으로 검색..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="flex-1"
+              className="flex-1 min-w-0 min-h-11"
             />
-            <Button type="submit" size="sm">
-              <Search className="w-4 h-4" /><span className="sr-only">검색</span>
+            {(searchInput || hasSearch) && (
+              <Button type="button" variant="ghost" size="sm" className="min-h-11 px-2" onClick={clearSearch} aria-label="검색어 지우기" title="검색어 지우기">
+                <X className="w-4 h-4" />
+              </Button>
+            )}
+            <Button type="submit" size="sm" className="min-h-11 px-3" aria-label="도서 검색">
+              <Search className="w-4 h-4 mr-1" /> 검색
             </Button>
           </form>
-          <Button variant="outline" size="sm" onClick={() => setShowBookList(true)}>
+          <Button variant="outline" size="sm" className="min-h-11" onClick={() => setShowBookList(true)} aria-label="전체 도서 목록 열기">
             <List className="w-4 h-4 mr-1" /> <span className="sm:hidden">목록</span><span className="hidden sm:inline">전체목록({getBookCountLabel(allBooks, allBooksError)})</span>
           </Button>
         </div>
@@ -134,6 +155,7 @@ export default function Home() {
               variant={genre === g.value ? "default" : "outline"}
               size="sm"
               onClick={() => setGenre(g.value)}
+              aria-pressed={genre === g.value}
             >
               {g.label}
             </Button>
@@ -148,15 +170,28 @@ export default function Home() {
                 {item.label}
               </Button>
             ))}
-            <Link href="/creative">
-              <Button size="sm" className="ml-1"><PenLine className="w-4 h-4 mr-1" />내 작품 올리기 · 내 작품 관리</Button>
-            </Link>
+            <Button size="sm" className="ml-1" asChild>
+              <Link href="/creative"><PenLine className="w-4 h-4 mr-1" /> 내 작품 올리기 · 내 작품 관리</Link>
+            </Button>
           </div></div>
         )}
       </section>
 
       {/* Book Grid */}
       <section className="container pb-12">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : `${books?.length ?? 0}권의 도서${hasSearch ? ` · “${search}” 검색 결과` : ""}`}
+          </p>
+          <label className="flex items-center gap-2 text-sm text-foreground">
+            <span>정렬</span>
+            <select aria-label="도서 정렬" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)} className="min-h-11 rounded-md border border-input bg-background px-3 text-sm">
+              <option value="default">기본순</option>
+              <option value="title">제목 가나다순</option>
+              <option value="author">작가 가나다순</option>
+            </select>
+          </label>
+        </div>
         {isLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -172,7 +207,7 @@ export default function Home() {
           </div>
         ) : books && books.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {books.map((book) => (
+            {sortedBooks.map((book) => (
               <div key={book.id} className="border border-border rounded-lg p-5 bg-card hover:shadow-md transition-shadow">
                 <div className="flex items-start justify-between mb-2">
                   <div className="flex items-center gap-2">
@@ -210,9 +245,15 @@ export default function Home() {
             ))}
           </div>
         ) : shouldShowEmptyBooks(books, booksError) ? (
-          <div className="text-center py-16 text-muted-foreground">
+          <div className="text-center py-16 text-muted-foreground" role="status">
             <BookOpen className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p>등록된 도서가 없습니다.</p>
+            <p>{hasSearch ? "검색 결과가 없습니다." : genre ? "선택한 분류에 등록된 도서가 없습니다." : "등록된 도서가 없습니다."}</p>
+            {hasSearch && (
+              <div className="mt-4 space-y-3">
+                <p className="text-sm">다른 제목이나 작가 이름으로 검색해 보세요.</p>
+                <Button variant="outline" onClick={clearSearch}>검색 초기화</Button>
+              </div>
+            )}
           </div>
         ) : null}
       </section>
@@ -220,7 +261,7 @@ export default function Home() {
       {/* Donation Modal */}
       {showDonation && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" onClick={() => setShowDonation(false)}>
-          <div className="bg-card rounded-lg p-6 max-w-md w-full mx-4 shadow-xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label="후원 안내" className="bg-card rounded-lg p-6 max-w-md w-full mx-4 shadow-xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-xl font-bold font-serif mb-4 text-foreground">후원 안내</h3>
             {donation ? (
               <div className="space-y-3 text-sm">
@@ -250,10 +291,10 @@ export default function Home() {
       {/* Book List Modal */}
       {showBookList && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" onClick={() => setShowBookList(false)}>
-          <div className="bg-card rounded-lg shadow-xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label="전체 도서 목록" className="bg-card rounded-lg shadow-xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-4 border-b border-border">
               <h3 className="text-lg font-bold font-serif text-foreground">전체 목록 <span className="text-sm font-normal text-muted-foreground">({getBookCountLabel(allBooks, allBooksError)}{allBooksError ? "" : "권"})</span></h3>
-              <button onClick={() => setShowBookList(false)} className="p-1 hover:bg-secondary rounded">
+              <button onClick={() => setShowBookList(false)} aria-label="전체 도서 목록 닫기" className="p-2 hover:bg-secondary rounded">
                 <X className="w-5 h-5" />
               </button>
             </div>

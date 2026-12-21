@@ -1,0 +1,93 @@
+/* Read-only UI click smoke against local Vite preview. No production writes. */
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "ko-KR" });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const base = process.env.TEST_BASE_URL || "http://127.0.0.1:4173";
+  async function visit(path) {
+    await page.goto(base + path, { waitUntil: "domcontentloaded", timeout: 30000 });
+  }
+  async function step(label, action) {
+    await action();
+    console.log("PASS:", label);
+  }
+  try {
+    await visit("/");
+    await step("home and search input render", async () => {
+      await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
+      await page.getByRole("textbox", { name: "제목 또는 작가명 검색" }).waitFor();
+    });
+    await step("category button state changes by click", async () => {
+      const foreign = page.getByRole("button", { name: "해외", exact: true });
+      await foreign.click();
+      assert.equal(await foreign.getAttribute("aria-pressed"), "true");
+      await page.getByRole("button", { name: "고전", exact: true }).click();
+      assert.equal(await foreign.getAttribute("aria-pressed"), "false");
+    });
+    await step("search and clear buttons work", async () => {
+      const input = page.getByRole("textbox", { name: "제목 또는 작가명 검색" });
+      await input.fill("메밀꽃");
+      await page.getByRole("button", { name: "도서 검색" }).click();
+      await page.getByRole("button", { name: "검색어 지우기" }).click();
+      assert.equal(await input.inputValue(), "");
+    });
+    await step("catalog sort selector responds", async () => {
+      const sort = page.getByRole("combobox", { name: "도서 정렬" });
+      await sort.selectOption("author");
+      assert.equal(await sort.inputValue(), "author");
+      await sort.selectOption("title");
+      assert.equal(await sort.inputValue(), "title");
+    });
+    await step("full list dialog opens and closes with Escape", async () => {
+      await page.getByRole("button", { name: "전체 도서 목록 열기" }).click();
+      const dialog = page.getByRole("dialog", { name: "전체 도서 목록" });
+      await dialog.waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+    });
+    await step("donation dialog opens and closes with Escape", async () => {
+      await page.getByRole("button", { name: "후원" }).click();
+      const dialog = page.getByRole("dialog", { name: "후원 안내" });
+      await dialog.waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+    });
+    await step("bookshelf navigation and return button", async () => {
+      await page.getByRole("link", { name: "내 책장" }).click();
+      await page.getByRole("heading", { name: "내 책장" }).waitFor();
+      await page.getByRole("button", { name: "도서 목록으로 돌아가기" }).click();
+      await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
+    });
+    await step("login button navigates to free-reading screen", async () => {
+      await page.getByRole("button", { name: "로그인 · 가입" }).click();
+      await page.getByRole("heading", { name: "책은 누구나, 무료로." }).waitFor();
+      await page.getByRole("link", { name: /가입 없이 책 읽기/ }).click();
+      await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
+    });
+    await step("community and creative routes render", async () => {
+      await visit("/community");
+      await page.getByRole("heading", { name: "독자마당" }).waitFor();
+      await visit("/creative");
+      await page.locator("body").waitFor();
+      assert.ok((await page.locator("body").innerText()).length > 10);
+    });
+    await step("invalid reader route has a return button", async () => {
+      await visit("/read/0");
+      await page.getByRole("button", { name: "목록으로 돌아가기" }).waitFor({ timeout: 20000 });
+      await page.getByRole("button", { name: "목록으로 돌아가기" }).click();
+      await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
+    });
+    assert.deepEqual(errors, [], "Uncaught browser errors: " + errors.join(" | "));
+    console.log("Read-only UI click smoke passed.");
+  } catch (error) {
+    console.error("UI smoke failed:", error);
+    await page.screenshot({ path: "/tmp/korealib-ui-smoke-failure.png", fullPage: true }).catch(() => {});
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+  }
+})().catch((error) => { console.error(error); process.exitCode = 1; });

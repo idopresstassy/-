@@ -940,7 +940,7 @@ export default function Reader() {
           </h1>
         </div>
 
-        <div className="reader-toolbar flex flex-wrap items-center justify-end gap-1">
+        <div className="reader-toolbar flex flex-wrap items-center justify-end gap-1" aria-label="전자책 읽기 도구">
           <button
             onClick={toggleAudioPlayback}
             className={`p-2 hover:bg-black/5 rounded-full transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
@@ -952,6 +952,8 @@ export default function Reader() {
           {tocItems.length > 0 && (
             <button
               onClick={() => { setShowToc(!showToc); setShowStudyMaterial(false); setShowSettings(false); }}
+              aria-label="차례 열기"
+              aria-expanded={showToc}
               className={`p-2 hover:bg-black/5 rounded-full transition-colors ${showToc ? "text-amber-500" : ""}`}
               title="차례"
             >
@@ -961,6 +963,8 @@ export default function Reader() {
           {book?.studyMaterial && (
             <button
               onClick={() => { setShowStudyMaterial(!showStudyMaterial); setShowToc(false); setShowSettings(false); }}
+              aria-label="학습자료 열기"
+              aria-expanded={showStudyMaterial}
               className={`p-2 hover:bg-black/5 rounded-full transition-colors ${showStudyMaterial ? "text-amber-500" : ""}`}
               title="학습자료"
             >
@@ -990,6 +994,8 @@ export default function Reader() {
               isCached ? "text-green-600" : ""
             }`}
             title={isCached ? "오프라인 저장됨 (클릭하여 삭제)" : "오프라인 저장"}
+            aria-label={isCached ? "오프라인 저장 삭제" : "오프라인 저장"}
+            aria-pressed={isCached}
           >
             {isCaching ? (
               <Loader2 className="w-5 h-5 animate-spin" />

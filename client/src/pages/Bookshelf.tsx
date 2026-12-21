@@ -30,12 +30,16 @@ export default function Bookshelf() {
     Array<{ bookId: number; title: string; author: string; cachedAt: number }>
   >([]);
   const [loadingCached, setLoadingCached] = useState(true);
+  const [removingBookId, setRemovingBookId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
-    getAllCachedBooks().then((books) => {
-      setCachedBooks(books);
-      setLoadingCached(false);
-    });
+    let active = true;
+    getAllCachedBooks()
+      .then((books) => { if (active) setCachedBooks(books); })
+      .catch(() => { if (active) setActionError("오프라인 저장 목록을 불러오지 못했습니다."); })
+      .finally(() => { if (active) setLoadingCached(false); });
+    return () => { active = false; };
   }, [getAllCachedBooks]);
 
   const handleRemoveFromServer = async (bookId: number) => {
@@ -46,6 +50,21 @@ export default function Bookshelf() {
   const handleRemoveOffline = async (bookId: number) => {
     await removeCachedBook(bookId);
     setCachedBooks((prev) => prev.filter((b) => b.bookId !== bookId));
+  };
+
+  const handleRemoveBook = async (book: { bookId: number; title: string; inCache: boolean; inServer: boolean }) => {
+    if (removingBookId !== null) return;
+    if (!window.confirm(`“${book.title}”을(를) 내 책장에서 삭제할까요?${book.inCache ? "\n이 기기에 저장된 오프라인 파일도 삭제됩니다." : ""}`)) return;
+    setActionError("");
+    setRemovingBookId(book.bookId);
+    try {
+      if (book.inServer) await handleRemoveFromServer(book.bookId);
+      if (book.inCache) await handleRemoveOffline(book.bookId);
+    } catch {
+      setActionError("책을 삭제하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.");
+    } finally {
+      setRemovingBookId(null);
+    }
   };
 
   const isLoading = serverLoading || loadingCached;
@@ -99,7 +118,8 @@ export default function Bookshelf() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => navigate("/")}
-              className="p-2 hover:bg-black/5 rounded-full transition-colors"
+              aria-label="도서 목록으로 돌아가기"
+              className="p-3 hover:bg-black/5 rounded-full transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -112,6 +132,7 @@ export default function Bookshelf() {
       </header>
 
       <main className="container px-4 py-6">
+        {actionError && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{actionError}</div>}
         {/* Not logged in notice */}
         {!user && (
           <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-lg">
@@ -181,18 +202,18 @@ export default function Bookshelf() {
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/read/${book.bookId}`}
-                    className="p-2 bg-amber-50 text-amber-700 rounded-lg hover:bg-amber-100 transition-colors"
+                    className="min-h-11 min-w-11 inline-flex items-center justify-center bg-amber-50 text-amber-700 rounded-lg hover:bg-amber-100 transition-colors"
                     title="읽기"
+                    aria-label={`${book.title} 읽기`}
                   >
                     <BookOpen className="w-5 h-5" />
                   </Link>
                   <button
-                    onClick={() => {
-                      if (book.inCache) handleRemoveOffline(book.bookId);
-                      if (book.inServer) handleRemoveFromServer(book.bookId);
-                    }}
-                    className="p-2 text-red-400 hover:bg-red-50 rounded-lg transition-colors"
-                    title="삭제"
+                    onClick={() => void handleRemoveBook(book)}
+                    disabled={removingBookId !== null}
+                    className="min-h-11 min-w-11 inline-flex items-center justify-center text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
+                    title="내 책장에서 삭제"
+                    aria-label={`${book.title} 내 책장에서 삭제`}
                   >
                     <Trash2 className="w-5 h-5" />
                   </button>
