@@ -95,7 +95,8 @@ const { chromium } = require("playwright");
       await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
     });
     await step("reader retains controls with scoped light/sepia theme", async () => {
-      const fixturePage = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "ko-KR" });
+      const fixtureContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ko-KR", serviceWorkers: "block" });
+      const fixturePage = await fixtureContext.newPage();
       fixturePage.on("pageerror", (error) => console.error("Reader fixture JS exception:", error.message));
       try {
         await fixturePage.addInitScript(() => localStorage.setItem("book_view_9004", "1"));
@@ -105,10 +106,8 @@ const { chromium } = require("playwright");
           content: "책장을 펼쳤습니다. 첫 문장을 읽습니다.\n두 번째 문장도 여기에 있습니다.\n세 번째 문장입니다.",
           googleDriveUrl: null, tableOfContents: "첫 문장", studyMaterial: "",
         };
-        fixturePage.on("request", (request) => { if (request.url().includes("/api/trpc/")) console.log("Reader fixture request:", request.method(), request.url().split("?")[0]); });
         await fixturePage.route("**/api/trpc/**", async (route) => {
           const req = route.request();
-          console.log("Reader fixture intercepted:", req.method(), req.url().split("?")[0]);
           if (req.method() !== "GET") {
             return route.fulfill({ status: 200, contentType: "application/json", body: '{"result":{"data":{"json":{"success":true}}}}' });
           }
@@ -135,7 +134,7 @@ const { chromium } = require("playwright");
         await fixturePage.getByRole("button", { name: "책 목록으로" }).click();
         await fixturePage.getByRole("heading", { name: "명작무료책방" }).waitFor();
       } finally {
-        await fixturePage.close();
+        await fixtureContext.close();
       }
     });
     await step("single-book rows and distinct external audiobook buttons", async () => {
