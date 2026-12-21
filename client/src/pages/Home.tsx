@@ -424,6 +424,16 @@ export default function Home() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <div className="p-3 border-b border-[#e6dfd1]">
+              <Input aria-label="전체 목록 제목 또는 작가 검색"
+                placeholder="전체 목록에서 제목·작가 찾기" value={fullListSearch}
+                onChange={e => { setFullListSearch(e.target.value); setFullListPage(0); }}
+                className="min-h-11" />
+              <p role="status" className="mt-2 text-xs text-[#526c5d]">
+                {allBooksError ? "목록을 불러오지 못했습니다." : !allBooks ? "불러오는 중…" :
+                  fullListMatches.length + "권 · " + (fullListMatches.length ? (fullListResults.start + 1) + "–" + fullListResults.end + "권 표시" : "결과 없음")}
+              </p>
+            </div>
             <div className="overflow-y-auto p-3">
               {allBooksError ? (
                 <div className="text-center py-8 text-muted-foreground">
@@ -431,8 +441,8 @@ export default function Home() {
                   <Button variant="outline" size="sm" onClick={() => refetchAllBooks()}>다시 불러오기</Button>
                 </div>
               ) : allBooks && allBooks.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {allBooks.map((book) => {
+                fullListMatches.length > 0 ? <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {fullListResults.items.map((book) => {
                     const genreColor = book.genre === "classic"
                       ? "bg-amber-50 border-amber-200 hover:bg-amber-100"
                       : book.genre === "modern"
@@ -452,11 +462,30 @@ export default function Home() {
                       </Link>
                     );
                   })}
-                </div>
+                </div> : <p className="py-8 text-center text-sm text-[#526c5d]">일치하는 책이 없습니다. 검색어를 바꿔보세요.</p>
               ) : shouldShowEmptyBooks(allBooks, allBooksError) ? (
                 <p className="text-center py-8 text-muted-foreground">등록된 도서가 없습니다.</p>
               ) : <p className="text-center py-8 text-muted-foreground">도서 목록을 불러오는 중입니다.</p>}
             </div>
+            {fullListResults.pageCount > 1 && !allBooksError && (
+              <nav aria-label="전체 도서 목록 페이지 이동" className="library-modal-pages">
+                <Button type="button" variant="outline" size="sm" className="min-h-11"
+                  disabled={fullListResults.page === 0}
+                  onClick={() => setFullListPage(fullListResults.page - 1)}>이전 목록</Button>
+                <label className="flex items-center gap-1 text-sm">
+                  <span>페이지</span>
+                  <select aria-label="전체 목록 페이지 선택" className="min-h-11 rounded-lg border px-2"
+                    value={fullListResults.page}
+                    onChange={e => setFullListPage(Number(e.target.value))}>
+                    {Array.from({ length: fullListResults.pageCount }, (_, i) =>
+                      <option key={i} value={i}>{i + 1} / {fullListResults.pageCount}</option>)}
+                  </select>
+                </label>
+                <Button type="button" variant="outline" size="sm" className="min-h-11"
+                  disabled={fullListResults.page >= fullListResults.pageCount - 1}
+                  onClick={() => setFullListPage(fullListResults.page + 1)}>다음 목록</Button>
+              </nav>
+            )}
           </div>
         </div>
       )}
