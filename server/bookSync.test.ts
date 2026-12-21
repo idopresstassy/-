@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   contentHash, googleDocumentId, normalizeDocumentText,
-  validateImportedDocument, BOOK_SYNC_INTERVAL_MS,
+  validateImportedDocument, BOOK_SYNC_INTERVAL_MS, MAX_PILOT_BOOKS, BOOK_SYNC_CONCURRENCY,
 } from "./bookSync";
 
 describe("Google Docs to Supabase pilot safety", () => {
@@ -35,5 +35,7 @@ describe("Google Docs to Supabase pilot safety", () => {
   it("limits exported book size and configures a five-minute interval", () => {
     expect(() => validateImportedDocument("한".repeat(800_000))).toThrow(/2MB/);
     expect(BOOK_SYNC_INTERVAL_MS).toBe(300_000);
+    expect(MAX_PILOT_BOOKS).toBe(50);
+    expect(BOOK_SYNC_CONCURRENCY).toBe(3);
   });
 });
