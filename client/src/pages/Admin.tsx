@@ -94,6 +94,8 @@ export default function Admin() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
+              type="button"
+              aria-pressed={activeTab === tab.id}
               className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === tab.id
                   ? "border-primary text-primary"
@@ -123,15 +125,28 @@ export default function Admin() {
 
 // ==================== DASHBOARD TAB ====================
 function DashboardTab() {
-  const { data: stats, isLoading } = trpc.admin.stats.useQuery();
-  const { data: audioUsage } = trpc.admin.bookAudioUsage.useQuery();
+  const { data: stats, isLoading, isError, error, refetch } = trpc.admin.stats.useQuery();
+  const { data: audioUsage, isError: audioUsageError, isLoading: audioUsageLoading } = trpc.admin.bookAudioUsage.useQuery();
 
   if (isLoading) {
-    return <div className="animate-pulse text-muted-foreground text-center py-12">통계 로딩 중...</div>;
+    return <div className="animate-pulse text-muted-foreground text-center py-12" role="status">통계 로딩 중...</div>;
+  }
+  if (isError || !stats) {
+    return (
+      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 space-y-3">
+        <h2 className="font-bold text-red-800">통계를 불러오지 못했습니다.</h2>
+        <p className="text-sm text-red-700">방문 기록의 일부만 보여주거나 0명으로 표시하지 않습니다. 잠시 후 다시 확인해 주세요.</p>
+        <p className="text-xs text-red-700">{error?.message}</p>
+        <Button variant="outline" onClick={() => void refetch()}>통계 다시 불러오기</Button>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
+      <div className="rounded-lg border border-[#d9e2d7] bg-[#f2f6f0] px-4 py-3 text-sm text-[#315c4c]">
+        방문자 통계는 한국 시간(Asia/Seoul) 기준이며, 같은 접속 식별값은 기간 안에서 한 번만 셉니다. 실제 사람 수와 차이가 있을 수 있습니다.
+      </div>
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="border border-border rounded-lg p-6 bg-card">
@@ -152,7 +167,7 @@ function DashboardTab() {
               <BarChart3 className="w-5 h-5 text-green-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">오늘 방문자</p>
+              <p className="text-sm text-muted-foreground">오늘 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.todayVisitors ?? 0}명</p>
             </div>
           </div>
@@ -176,7 +191,7 @@ function DashboardTab() {
             </div>
             <div>
               <p className="text-sm text-muted-foreground">이번 달 AI 낭독 사용량</p>
-              <p className="text-xl font-bold">{(audioUsage?.charactersUsed ?? 0).toLocaleString()} / {(audioUsage?.characterLimit ?? 900000).toLocaleString()}자</p>
+              <p className="text-xl font-bold">{audioUsageLoading ? "조회 중…" : audioUsageError ? "집계 오류" : `${(audioUsage?.charactersUsed ?? 0).toLocaleString()} / ${(audioUsage?.characterLimit ?? 900000).toLocaleString()}자`}</p>
             </div>
           </div>
         </div>
@@ -190,7 +205,7 @@ function DashboardTab() {
               <Calendar className="w-5 h-5 text-cyan-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">주간 방문자 (7일)</p>
+              <p className="text-sm text-muted-foreground">최근 7일 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.weeklyVisitors ?? 0}명</p>
             </div>
           </div>
@@ -202,7 +217,7 @@ function DashboardTab() {
               <TrendingUp className="w-5 h-5 text-orange-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">월별 방문자 (이번 달)</p>
+              <p className="text-sm text-muted-foreground">이번 달 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.monthlyVisitors ?? 0}명</p>
             </div>
           </div>
@@ -214,7 +229,7 @@ function DashboardTab() {
               <BarChart3 className="w-5 h-5 text-rose-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">연별 방문자 (올해)</p>
+              <p className="text-sm text-muted-foreground">올해 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.yearlyVisitors ?? 0}명</p>
             </div>
           </div>
@@ -225,7 +240,7 @@ function DashboardTab() {
       <section className="border border-border rounded-lg p-5 md:p-6 bg-card">
         <div className="flex flex-col gap-1 mb-4">
           <h2 className="text-lg font-bold">최근 14일 방문자 추이</h2>
-          <p className="text-sm text-muted-foreground">날짜별 고유 방문자 수를 한국 시간 기준으로 표시합니다.</p>
+          <p className="text-sm text-muted-foreground">날짜별 중복 접속을 제외한 방문 식별값 수를 한국 시간 기준으로 표시합니다.</p>
         </div>
         {stats?.dailyVisitors && stats.dailyVisitors.length > 0 ? (
           <ChartContainer config={visitorChartConfig} className="h-[260px] w-full aspect-auto">
@@ -260,7 +275,7 @@ function DashboardTab() {
                   <th className="text-left py-2 px-3">순위</th>
                   <th className="text-left py-2 px-3">제목</th>
                   <th className="text-left py-2 px-3">작가</th>
-                  <th className="text-right py-2 px-3">독자 수</th>
+                  <th className="text-right py-2 px-3">고유 열람</th>
                 </tr>
               </thead>
               <tbody>
@@ -269,7 +284,7 @@ function DashboardTab() {
                     <td className="py-2 px-3 font-medium">{idx + 1}</td>
                     <td className="py-2 px-3">{book.title}</td>
                     <td className="py-2 px-3 text-muted-foreground">{book.author}</td>
-                    <td className="py-2 px-3 text-right">{book.readerCount}명</td>
+                    <td className="py-2 px-3 text-right">{book.readerCount.toLocaleString()}건</td>
                   </tr>
                 ))}
               </tbody>
