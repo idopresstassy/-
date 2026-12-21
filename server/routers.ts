@@ -2,6 +2,7 @@ import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import * as db from "./supabaseDb";
+import { listBookSyncPilot, syncOnePilotBook, syncPilotBooks } from "./bookSync";
 import { creativeManuscriptTargetSchema, updateCreativeManuscriptSchema } from "../shared/creativeEditing";
 import { communityRouter } from "./community";
 import { deleteBookAudioCache, deleteLegacyBookAudioCache, getBookAudioMonthlyUsage, getLegacyBookAudioCachePreview, getOrCreateBookSentenceAudio, listBookAudioCache } from "./bookAudio";
@@ -239,6 +240,15 @@ export const appRouter = router({
 
   // ==================== ADMIN ====================
   admin: router({
+    bookSync: router({
+      list: adminProcedure.query(async () => ({
+        autoEnabled: process.env.BOOK_SYNC_ENABLED === "true",
+        items: await listBookSyncPilot(),
+      })),
+      runOne: adminProcedure.input(z.object({ bookId: z.number().int().positive() }))
+        .mutation(({ input }) => syncOnePilotBook(input.bookId)),
+      runPilot: adminProcedure.mutation(() => syncPilotBooks()),
+    }),
     bookAudioUsage: adminProcedure.query(async () => getBookAudioMonthlyUsage()),
     bookAudioCache: router({
       list: adminProcedure

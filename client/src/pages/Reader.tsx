@@ -68,11 +68,12 @@ export default function Reader() {
     { enabled: bookId > 0 }
   );
 
-  // Fetch Google Drive content if available
-  const { data: gdriveData, isLoading: gdriveLoading } =
+  // Prefer the verified Supabase mirror. Legacy Google Docs fetching remains
+  // a fallback for books not yet synchronized (or when no mirror exists).
+  const { data: gdriveData, isLoading: gdriveLoading, isError: gdriveError, refetch: retryGdrive } =
     trpc.books.fetchGoogleDriveContent.useQuery(
       { url: book?.googleDriveUrl || "" },
-      { enabled: !!book?.googleDriveUrl }
+      { enabled: !!book?.googleDriveUrl && !book?.content?.trim(), retry: 1 }
     );
 
   // Reading progress
@@ -127,8 +128,8 @@ export default function Reader() {
   const [offlineBook, setOfflineBook] = useState<{ content: string; title: string; author: string } | null>(null);
 
   const content = useMemo(() => {
+    if (book?.content?.trim()) return book.content;
     if (gdriveData?.content) return gdriveData.content;
-    if (book?.content) return book.content;
     if (offlineBook?.content) return offlineBook.content;
     return "";
   }, [gdriveData, book, offlineBook]);
@@ -1369,7 +1370,14 @@ export default function Reader() {
 
       {/* Main Content Area */}
       <main className="flex-1 min-h-0 relative w-full overflow-hidden flex items-center justify-center">
-        {!isFullyReady && (
+        {gdriveError && !content && !gdriveLoading && (
+          <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-inherit px-4 text-center">
+            <p className="font-semibold">원문을 불러오지 못했습니다.</p>
+            <p className="text-sm opacity-80">잠시 후 다시 시도해 주세요. 이미 저장한 오프라인 도서는 그대로 남아 있습니다.</p>
+            <button type="button" className="min-h-11 rounded-lg border px-5 py-2 font-medium" onClick={() => void retryGdrive()}>원문 다시 불러오기</button>
+          </div>
+        )}
+        {!isFullyReady && !(gdriveError && !content && !gdriveLoading) && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-inherit">
             <Loader2 className={`w-10 h-10 ${isEinkMode ? '' : 'animate-spin'} text-amber-500`} />
             <p className="font-serif text-sm">문서를 불러오는 중입니다...</p>

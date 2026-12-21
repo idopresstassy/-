@@ -11,7 +11,7 @@ import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@sha
 import { toast } from "sonner";
 import { useState, useRef, useMemo } from "react";
 import { useLocation } from "wouter";
-import { ChevronLeft, Plus, Trash2, Edit, Save, X, Upload, Loader2, Users, BarChart3, BookOpen, Mail, Send, Calendar, TrendingUp, PenLine, Check, Ban, Mic, Search, MessageSquare } from "lucide-react";
+import { ChevronLeft, Plus, Trash2, Edit, Save, X, Upload, Loader2, Users, BarChart3, BookOpen, Mail, Send, Calendar, TrendingUp, PenLine, Check, Ban, Mic, Search, MessageSquare, RefreshCcw } from "lucide-react";
 import { Line, LineChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 
@@ -22,7 +22,7 @@ const GENRE_OPTIONS = [
   { value: "creative" as const, label: "창작" },
 ];
 
-type AdminTab = "community" | "dashboard" | "books" | "creative" | "audio" | "members" | "email" | "donation";
+type AdminTab = "community" | "dashboard" | "books" | "sync" | "creative" | "audio" | "members" | "email" | "donation";
 
 const visitorChartConfig = {
   visitors: {
@@ -67,6 +67,7 @@ export default function Admin() {
   const tabs = [
     { id: "dashboard" as const, label: "대시보드", icon: BarChart3 },
     { id: "books" as const, label: "도서 관리", icon: BookOpen },
+    { id: "sync" as const, label: "원고 동기화", icon: RefreshCcw },
     { id: "community" as const, label: "독자마당 관리", icon: MessageSquare },
     { id: "creative" as const, label: "창작 원고 검수", icon: PenLine },
     { id: "audio" as const, label: "낭독 음성 관리", icon: Mic },
@@ -112,6 +113,7 @@ export default function Admin() {
       <div className="container py-8">
         {activeTab === "dashboard" && <DashboardTab />}
         {activeTab === "books" && <BooksTab utils={utils} />}
+        {activeTab === "sync" && <BookSyncTab />}
         {activeTab === "community" && <CommunityBoard manage />}
         {activeTab === "creative" && <CreativeReviewTab utils={utils} />}
         {activeTab === "audio" && <AudioCacheTab utils={utils} />}
@@ -121,6 +123,95 @@ export default function Admin() {
       </div>
     </div>
   );
+}
+
+
+// ==================== GOOGLE DOCS MIRROR PILOT ====================
+function BookSyncTab() {
+  const { data, isLoading, isError, error, refetch } = trpc.admin.bookSync.list.useQuery(undefined, {
+    refetchInterval: 30_000,
+  });
+  const [lastResult, setLastResult] = useState("");
+  const runOne = trpc.admin.bookSync.runOne.useMutation({
+    onSuccess: async result => {
+      setLastResult(result.status === "failed" ? "동기화 실패: " + result.message : result.message);
+      await refetch();
+    },
+    onError: err => setLastResult("요청 실패: " + err.message),
+  });
+  const runPilot = trpc.admin.bookSync.runPilot.useMutation({
+    onSuccess: async result => {
+      const done = result.results.filter(x => x.status === "updated").length;
+      const failed = result.results.filter(x => x.status === "failed").length;
+      const unchanged = result.results.filter(x => x.status === "unchanged").length;
+      setLastResult(result.running
+        ? "다른 동기화가 진행 중입니다."
+        : "시험 동기화 결과: 업데이트 " + done + "권 · 변경 없음 " + unchanged + "권 · 실패 " + failed + "권");
+      await refetch();
+    },
+    onError: err => setLastResult("요청 실패: " + err.message),
+  });
+  const busy = runOne.isPending || runPilot.isPending;
+  const toTime = (date: string | null) => date ? new Date(date).toLocaleString("ko-KR") : "아직 없음";
+  const status = (value: string) => value === "updated" ? "동기화 완료"
+    : value === "unchanged" ? "변경 없음" : value === "failed" ? "동기화 실패" : "대기 중";
+
+  return <section className="space-y-5" aria-label="원고 자동 동기화 시험">
+    <div className="rounded-xl border border-[#d8e4d6] bg-[#f3f7f1] p-5 space-y-2">
+      <h2 className="text-xl font-bold text-[#315c4c]">구글 드라이브 원고 ↔ 서버 읽기용 사본</h2>
+      <p className="text-sm leading-7 text-[#425b4b]">
+        구글 문서가 편집 원본이며, Supabase에는 독자에게 보여줄 본문 사본을 저장합니다.
+        지금은 10권만 시험합니다. 원본을 삭제하거나 변경하지 않습니다.
+        구글 문서 접근에 실패하거나 본문이 비정상적으로 짧아지면 이전 서버 내용을 유지합니다.
+      </p>
+      <p className="text-sm font-semibold text-[#315c4c]">
+        5분 자동 확인: {data?.autoEnabled ? "실행 중 (Render 서버가 켜져 있을 때)" : "비활성화"}
+      </p>
+    </div>
+    <div className="flex flex-wrap gap-2 items-center">
+      <Button onClick={() => {
+        if (window.confirm("시험 도서 최대 10권의 구글 원문을 확인하여 변경된 서버 사본만 업데이트할까요?")) {
+          setLastResult("");
+          runPilot.mutate();
+        }
+      }} disabled={busy || !data?.items?.length} className="min-h-11 bg-[#315c4c] hover:bg-[#254e3c]">
+        {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCcw className="h-4 w-4 mr-2" />}
+        시험 10권 지금 동기화
+      </Button>
+      <Button variant="outline" className="min-h-11" onClick={() => void refetch()} disabled={busy}>상태 새로고침</Button>
+    </div>
+    {lastResult && <div role="status" className="rounded-lg border bg-white p-3 text-sm">{lastResult}</div>}
+    {isLoading ? <p role="status">동기화 상태를 불러오는 중입니다.</p>
+      : isError ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          상태를 불러오지 못했습니다: {error?.message}
+          <Button variant="outline" size="sm" className="ml-3" onClick={() => void refetch()}>다시 불러오기</Button>
+        </div>
+      : data?.items?.length ? <div className="space-y-2">
+          {data.items.map(item => <article key={item.bookId} className="rounded-xl border border-[#e0dfd3] bg-white p-4">
+            <div className="flex flex-wrap justify-between items-start gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <h3 className="font-bold text-[#283f32]">{item.title}</h3>
+                <p className="text-xs text-muted-foreground">{item.author} · #{item.bookId}</p>
+                <p className="text-sm">상태: <strong>{status(item.status)}</strong> · {item.hasCachedContent ? "서버 사본 있음" : "서버 사본 없음"}</p>
+                <p className="text-xs text-muted-foreground">최종 확인 {toTime(item.checkedAt)} · 최종 반영 {toTime(item.syncedAt)}</p>
+                {item.error && <p role="alert" className="text-xs text-red-700">오류: {item.error}</p>}
+              </div>
+              <Button type="button" variant="outline" size="sm" className="min-h-11"
+                disabled={busy || !item.enabled} onClick={() => {
+                  setLastResult("");
+                  runOne.mutate({ bookId: item.bookId });
+                }}>
+                <RefreshCcw className="h-4 w-4 mr-1" /> 지금 확인
+              </Button>
+            </div>
+          </article>)}
+        </div>
+      : <p className="rounded-lg border p-4">등록된 시험 도서가 없습니다. 데이터베이스에 10권 대상 등록이 필요합니다.</p>}
+    <p className="text-xs leading-6 text-muted-foreground">
+      동기화는 구글 문서를 5분마다 확인하여 내용이 바뀐 경우에만 저장합니다.
+      기존 자료는 서버의 이전 본문 보관함에 남깁니다. 시험 도서 외 673권은 이전 읽기 방식이 유지됩니다.
+    </p>
+  </section>;
 }
 
 // ==================== DASHBOARD TAB ====================
