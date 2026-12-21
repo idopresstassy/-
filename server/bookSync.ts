@@ -136,34 +136,32 @@ export async function syncOnePilotBook(bookId: number): Promise<BookSyncResult> 
       });
       return { bookId, status: "unchanged", message: "원문 변경 없음", chars: fresh.length };
     }
-    // Save previously stored text before any replacement (recovery snapshot).
-    if (oldBody.trim()) {
-      const { error: archiveError } = await db.from("book_sync_versions").insert({
-        book_id: bookId, old_content: oldBody, old_hash: oldHash,
-        next_hash: nextHash, original_updated_at: current.updated_at,
-        source_url: current.source_url,
-      });
-      if (archiveError) throw archiveError;
-    }
-    // Do not overwrite simultaneous administrator edits or source URL changes.
-    let conditionalUpdate = db.from("books")
-      .update({ content: fresh, updated_at: checkedAt })
-      .eq("id", bookId).eq("updated_at", current.updated_at)
-      .eq("source_url", current.source_url!);
-    // Concurrent administrators may change books.content without touching updated_at.
-    conditionalUpdate = current.content === null
-      ? conditionalUpdate.is("content", null)
-      : conditionalUpdate.eq("content", current.content);
-    const { data: updated, error: updateError } = await conditionalUpdate.select("id");
-    if (updateError) throw updateError;
-    if (updated?.length !== 1) throw new Error("동기화 중 본문이 수정됐습니다. 기존 데이터를 보존했습니다.");
-    await updateState(bookId, {
-      last_hash: nextHash, last_checked_at: checkedAt, last_synced_at: checkedAt,
-      last_status: "updated", last_chars: fresh.length, last_error: null,
+    // Version snapshot, compare-and-swap and updated sync state happen in ONE
+    // PostgreSQL transaction. Never include a whole book in a URL filter:
+    // PostgREST rejects long URLs when the Google source is edited.
+    const { data: changed, error: updateError } = await db.rpc("apply_pilot_book_sync", {
+      p_book_id: bookId,
+      p_expected_updated_at: current.updated_at,
+      p_expected_source_url: current.source_url!,
+      p_expected_content_md5: createHash("md5").update(oldBody, "utf8").digest("hex"),
+      p_old_hash: oldHash,
+      p_next_hash: nextHash,
+      p_new_content: fresh,
+      p_checked_at: checkedAt,
     });
+    if (updateError) throw updateError;
+    if (changed !== true) throw new Error("원고를 적용하지 못했습니다. 이전 본문을 유지합니다.");
     return { bookId, status: "updated", message: "서버 본문이 업데이트됐습니다.", chars: fresh.length };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "알 수 없는 원고 동기화 오류";
+    // Supabase/PostgREST errors are plain objects, not always Error instances.
+    // Preserve their actual message instead of obscuring diagnostics.
+    const e = error && typeof error === "object" ? error as { message?: unknown; code?: unknown; details?: unknown } : null;
+    const detail = e?.message && typeof e.message === "string" ? e.message
+      : error instanceof Error ? error.message
+      : typeof error === "string" ? error
+      : "원고 동기화 오류 (서버 로그를 확인해 주세요)";
+    const code = typeof e?.code === "string" ? " [" + e.code + "]" : "";
+    const message = detail.slice(0, 330) + code;
     try {
       await updateState(bookId, {
         last_checked_at: new Date().toISOString(),
