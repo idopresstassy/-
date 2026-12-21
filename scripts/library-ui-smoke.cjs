@@ -252,10 +252,30 @@ const { chromium } = require("playwright");
         const dialog = fixturePage.getByRole("dialog", { name: "전체 도서 목록" });
         await dialog.waitFor();
         assert.equal(await dialog.locator("a").count(), 36, "full list must start with at most 36 titles");
+        const modalScroll = dialog.locator('[data-testid="full-list-scroll"]');
+        const scrollToLastBook = async () => modalScroll.evaluate(el => {
+          el.scrollTop = el.scrollHeight;
+          return el.scrollTop;
+        });
+        assert.ok((await scrollToLastBook()) > 150, "fixture must scroll deeply into the first page");
         await dialog.getByRole("button", { name: "다음 목록" }).click();
         assert.equal(await dialog.locator("a").count(), 21, "the second modal page holds remaining titles");
+        assert.equal(await modalScroll.evaluate(el => el.scrollTop), 0,
+          "next modal page must open at its first book");
+        assert.ok((await scrollToLastBook()) > 100, "fixture second page should also scroll");
+        await dialog.getByRole("button", { name: "이전 목록" }).click();
+        assert.equal(await dialog.locator("a").count(), 36);
+        assert.equal(await modalScroll.evaluate(el => el.scrollTop), 0,
+          "previous modal page must open at its first book");
+        await scrollToLastBook();
+        await dialog.getByRole("combobox", { name: "전체 목록 페이지 선택" }).selectOption("1");
+        assert.equal(await modalScroll.evaluate(el => el.scrollTop), 0,
+          "direct page selection must open at the top");
+        await scrollToLastBook();
         await dialog.getByRole("textbox", { name: "전체 목록 제목 또는 작가 검색" }).fill("프랑스문학");
         assert.equal(await dialog.locator("a").count(), 22, "modal title search must filter links");
+        assert.equal(await modalScroll.evaluate(el => el.scrollTop), 0,
+          "searching the full list must also reset the scroll position");
         await fixturePage.keyboard.press("Escape");
         assert.equal(await dialog.count(), 0);
         await fixturePage.getByRole("button", { name: "해외", exact: true }).click();
