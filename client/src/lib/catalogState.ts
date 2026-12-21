@@ -1,4 +1,5 @@
 import { CREATIVE_GENRES, type CreativeGenre } from "@shared/creative";
+import { isForeignRegion, type ForeignRegion } from "./foreignCatalog";
 
 type Genre = "classic" | "modern" | "foreign" | "creative";
 export type CatalogState = {
@@ -6,6 +7,9 @@ export type CatalogState = {
   creativeGenre?: CreativeGenre;
   search: string;
   searchInput: string;
+  foreignRegion?: ForeignRegion;
+  foreignAuthor?: string;
+  page?: number;
 };
 const KEY = "korealib:catalog-state:v1";
 const genres = ["classic", "modern", "foreign", "creative"];
@@ -23,6 +27,9 @@ export function readCatalogState(query: string): CatalogState {
         creativeGenre: CREATIVE_GENRES.some(g => g.value === saved.creativeGenre) ? saved.creativeGenre : undefined,
         search: typeof saved.search === "string" ? saved.search : "",
         searchInput: typeof saved.searchInput === "string" ? saved.searchInput : "",
+        ...(saved.genre === "foreign" && isForeignRegion(saved.foreignRegion) ? { foreignRegion: saved.foreignRegion } : {}),
+        ...(saved.genre === "foreign" && typeof saved.foreignAuthor === "string" && saved.foreignAuthor.length <= 120 ? { foreignAuthor: saved.foreignAuthor } : {}),
+        ...(Number.isSafeInteger(saved.page) && saved.page >= 0 && saved.page < 1000 ? { page: saved.page } : {}),
       };
     }
   } catch { /* Empty state is safe when storage is blocked or corrupt. */ }
