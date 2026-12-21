@@ -96,6 +96,7 @@ const { chromium } = require("playwright");
     });
     await step("reader retains controls with scoped light/sepia theme", async () => {
       const fixturePage = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "ko-KR" });
+      fixturePage.on("pageerror", (error) => console.error("Reader fixture JS exception:", error.message));
       try {
         await fixturePage.addInitScript(() => localStorage.setItem("book_view_9004", "1"));
         const book = {
@@ -120,7 +121,11 @@ const { chromium } = require("playwright");
           });
         });
         await fixturePage.goto(base + "/read/9004", { waitUntil: "domcontentloaded", timeout: 30000 });
-        await fixturePage.locator(".reader-shell.reader-premium").waitFor({ timeout: 15000 });
+        await fixturePage.locator(".reader-shell.reader-premium").waitFor({ timeout: 10000 }).catch(async (error) => {
+          console.error("Reader fixture body:", (await fixturePage.locator("body").innerText()).slice(0, 1500));
+          console.error("Reader fixture URL:", fixturePage.url());
+          throw error;
+        });
         await fixturePage.getByRole("button", { name: "뷰어 낭독 듣기" }).waitFor();
         await fixturePage.getByRole("button", { name: "읽기 설정" }).click();
         await fixturePage.getByRole("heading", { name: "읽기 설정" }).waitFor();
