@@ -135,8 +135,7 @@ export default function Bookshelf() {
         {!user && (
           <div className="bookshelf-notice">
             <p>
-              로그인하면 여러 기기에서 내 책장을 동기화할 수 있습니다.
-              오프라인 저장은 로그인 없이도 사용 가능합니다.
+              로그인하면 여러 기기에서 내 책장을 동기화할 수 있습니다. 오프라인 저장은 로그인 없이도 사용 가능합니다.
             </p>
             <a
               href={loginLink("/bookshelf")}
@@ -149,15 +148,15 @@ export default function Bookshelf() {
 
         {isLoading ? (
           <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-amber-700" />
+            <Loader2 className="w-8 h-8 animate-spin text-[#315c4c]" />
           </div>
         ) : allBooks.length === 0 ? (
           <div className="bookshelf-empty">
             <BookOpen className="w-12 h-12 text-[#8da596] mb-4 mx-auto" />
-            <h2 className="text-lg font-medium text-gray-500 mb-2">
+            <h2 className="text-lg font-medium text-[#315c4c] mb-2">
               아직 저장한 책이 없습니다
             </h2>
-            <p className="text-sm text-gray-400 mb-4">
+            <p className="text-sm text-[#63736a] mb-4">
               도서를 읽으면서 오프라인 저장 버튼(↓)을 눌러 책을 추가하세요.
             </p>
             <Link
@@ -216,9 +215,9 @@ export default function Bookshelf() {
         <div className="bookshelf-help">
           <h3>오프라인 읽기 안내</h3>
           <ul>
-            <li>• 이북 뷰어에서 ↓ 버튼을 누르면 오프라인 저장됩니다</li>
-            <li>• 오프라인 저장된 책은 인터넷 없이도 읽을 수 있습니다</li>
-            <li>• 브라우저 캐시를 삭제하면 저장된 데이터도 사라집니다</li>
+            <li>이북 뷰어에서 ↓ 버튼을 누르면 오프라인 저장됩니다</li>
+            <li>오프라인 저장된 책은 인터넷 없이도 읽을 수 있습니다</li>
+            <li>브라우저 캐시를 삭제하면 저장된 데이터도 사라집니다</li>
             {user && (
               <li>
                 • 로그인 상태에서는 서버에도 책장이 저장되어 다른 기기에서도
