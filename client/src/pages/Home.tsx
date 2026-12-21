@@ -12,7 +12,7 @@ import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
 import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation } from "wouter";
-import { BookOpen, Heart, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, BookImage, Palette, PenLine, MessageSquare } from "lucide-react";
+import { BookOpen, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, BookImage, Palette, PenLine, MessageSquare } from "lucide-react";
 
 const GENRES = [
   { value: undefined, label: "전체" },
@@ -192,6 +192,7 @@ export default function Home() {
             <p role="status" aria-live="polite" className="mt-2 text-sm text-[#63736a]">
               {isLoading ? "도서를 불러오는 중입니다." : booksError ? "도서 목록을 불러오지 못했습니다." : (books?.length ?? 0) + "권의 도서" + (hasSearch ? " · “" + search + "” 검색 결과" : "")}
             </p>
+            <p className="library-listening-guide">책 읽기: 본문과 뷰어 낭독 이용 · 오디오북: 별도 녹음 콘텐츠</p>
           </div>
           <label className="library-sort">
             <span>정렬</span>
