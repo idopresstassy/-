@@ -458,3 +458,148 @@
     height: 130px;
   }
 }
+
+
+/* Slim catalogue row: cover and summary on top, one full-width action strip below. */
+.premium-library .library-book-card {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: stretch;
+  min-height: 0;
+  border-radius: 11px;
+  box-shadow: 0 1px 5px rgba(43, 52, 38, .045);
+}
+.premium-library .library-book-card:hover {
+  transform: none;
+  box-shadow: 0 3px 12px rgba(43, 52, 38, .09);
+}
+.premium-library .library-book-cover-link {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  width: auto;
+  min-width: 0;
+  padding: 10px 0 9px 12px;
+}
+.premium-library .library-book-cover {
+  padding: 11px 10px;
+  border-radius: 4px;
+  aspect-ratio: 3 / 4;
+}
+.premium-library .library-cover-title {
+  font-size: 15px;
+  line-height: 1.4;
+}
+.premium-library .library-cover-divider { margin-top: 8px; }
+.premium-library .library-cover-author {
+  margin-top: 7px;
+  font-size: 10px;
+}
+.premium-library .library-book-body {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  padding: 12px 15px 9px;
+  gap: 3px;
+}
+.premium-library .library-book-tag { font-size: 11px; }
+.premium-library .library-book-name {
+  font-size: 18px;
+  line-height: 1.45;
+}
+.premium-library .library-book-author { font-size: 12px; }
+.premium-library .library-book-description {
+  max-width: none;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.55;
+  -webkit-line-clamp: 2;
+}
+.premium-library .library-book-actions {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
+  min-height: 44px;
+  border-top: 1px solid #e6e2d9;
+  background: #fffdfa;
+}
+.premium-library .library-book-actions[data-action-count="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.premium-library .library-book-actions[data-action-count="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.premium-library .library-book-actions a {
+  display: inline-flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 5px;
+  gap: 6px;
+  justify-content: center;
+  border: 0;
+  border-right: 1px solid #e6e2d9;
+  border-radius: 0;
+  background: transparent;
+  color: #355b4b;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.premium-library .library-book-actions a:last-child { border-right: 0; }
+.premium-library .library-book-actions a:hover { background: #edf3eb; }
+.premium-library .library-book-actions .library-read-button {
+  min-width: 0;
+  flex: none;
+  color: #315c4c;
+  background: #eaf1e9;
+}
+.premium-library .library-book-actions .library-read-button:hover { background: #ddeadd; }
+.premium-library .library-book-actions .library-audiobook-button {
+  color: #765a32;
+  border-radius: 0;
+  background: transparent;
+  border-right: 1px solid #e6e2d9;
+}
+.premium-library .library-book-actions .library-audiobook-button:hover { background: #f8f0e3; }
+@media (max-width: 640px) {
+  .premium-library .library-book-card {
+    grid-template-columns: 99px minmax(0, 1fr);
+    min-height: 0;
+  }
+  .premium-library .library-book-cover-link {
+    width: auto;
+    padding: 8px 0 8px 9px;
+  }
+  .premium-library .library-book-cover { padding: 9px 7px; }
+  .premium-library .library-cover-title { font-size: 13px; }
+  .premium-library .library-cover-author { font-size: 9px; }
+  .premium-library .library-book-body { padding: 9px 9px 6px 11px; }
+  .premium-library .library-book-name { font-size: 16px; }
+  .premium-library .library-book-description {
+    font-size: 12px;
+    line-height: 1.5;
+    -webkit-line-clamp: 2;
+  }
+  .premium-library .library-book-actions { padding: 0; gap: 0; }
+  .premium-library .library-book-actions a {
+    min-height: 44px;
+    padding: 7px 3px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .premium-library .library-book-actions a svg { width: 15px; height: 15px; }
+}
+@media (max-width: 360px) {
+  .premium-library .library-book-card { grid-template-columns: 90px minmax(0,1fr); }
+  .premium-library .library-book-cover-link { width: auto; padding: 8px 0 8px 8px; }
+  .premium-library .library-book-body { padding: 8px 8px 6px 9px; }
+  .premium-library .library-book-name { font-size: 15px; }
+}
