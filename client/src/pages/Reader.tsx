@@ -943,11 +943,12 @@ export default function Reader() {
         <div className="reader-toolbar flex flex-wrap items-center justify-end gap-1" aria-label="전자책 읽기 도구">
           <button
             onClick={toggleAudioPlayback}
-            className={`p-2 hover:bg-black/5 rounded-full transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
-            title={audioPending ? "음성 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "낭독 시작"}
-            aria-label={audioPending ? "음성 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "낭독 시작"}
+            className={`flex flex-col items-center justify-center gap-0.5 min-w-[65px] px-1.5 py-1 hover:bg-black/5 rounded-lg transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
+            title={audioPending ? "낭독 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "뷰어 낭독 듣기"}
+            aria-label={audioPending ? "낭독 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "뷰어 낭독 듣기"}
           >
             {audioPending ? <Loader2 className="w-5 h-5 animate-spin" /> : isAudioPlaying ? <Pause className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+            <span className="text-[10px] leading-tight font-semibold">{audioPending ? "불러오는 중" : isAudioPlaying ? "일시정지" : "낭독 듣기"}</span>
           </button>
           {tocItems.length > 0 && (
             <button
@@ -1219,7 +1220,7 @@ export default function Reader() {
 
               {/* Audio playback */}
               <div>
-                <p className="text-xs font-bold mb-3 opacity-60 uppercase tracking-wider">오디오 낭독</p>
+                <p className="text-xs font-bold mb-3 opacity-60 uppercase tracking-wider">뷰어 낭독 듣기</p>
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
                   <button onClick={() => skipAudioSentence(-1)} className="p-2 rounded hover:bg-black/5" title="이전 문단" aria-label="이전 문단">
                     <SkipBack className="w-5 h-5" />
@@ -1230,7 +1231,7 @@ export default function Reader() {
                     className="flex flex-1 items-center justify-center gap-2 rounded-full bg-amber-600 px-3 py-2 text-white text-sm disabled:opacity-50"
                   >
                     {audioPending ? <Loader2 className="w-4 h-4 animate-spin" /> : isAudioPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    {audioPending ? "불러오기 취소" : isAudioPlaying ? "일시정지" : "듣기"}
+                    {audioPending ? "불러오기 취소" : isAudioPlaying ? "일시정지" : "낭독 듣기"}
                   </button>
                   <button onClick={() => skipAudioSentence(1)} className="p-2 rounded hover:bg-black/5" title="다음 문단" aria-label="다음 문단">
                     <SkipForward className="w-5 h-5" />

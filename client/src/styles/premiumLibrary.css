@@ -254,3 +254,207 @@
   .library-book-card { transition: none; }
   .library-book-card:hover { transform: none; }
 }
+
+
+/* 2026-12-21: reader-first catalogue, one complete title per row. */
+.premium-library .library-header-inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px 20px;
+  align-items: center;
+}
+.library-main-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+}
+.library-main-link {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  padding: 9px 13px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #315c4c;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.library-main-link:hover { background: #eef2eb; border-color: #dce4d8; }
+.library-main-link-featured { background: #e4ede5; border-color: #d5e2d8; }
+.library-account-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.library-account-nav [data-slot="button"] {
+  min-height: 44px;
+  color: #526b5c;
+  font-size: 13px;
+  font-weight: 650;
+}
+.library-account-nav [data-slot="button"]:hover { background: #eef2eb; }
+.library-listening-guide {
+  color: #5d6e60;
+  font-size: 13px;
+  line-height: 1.65;
+  padding-top: 7px;
+}
+.premium-library .library-book-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.premium-library .library-book-card {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  min-height: 204px;
+  overflow: hidden;
+  border-radius: 15px;
+}
+.premium-library .library-book-cover-link {
+  display: block;
+  align-self: flex-start;
+  flex: 0 0 171px;
+  width: 171px;
+  padding: 14px 0 14px 16px;
+}
+.premium-library .library-book-cover {
+  padding: 16px 13px;
+  aspect-ratio: 3 / 4;
+}
+.premium-library .library-cover-title { font-size: clamp(16px, 1.65vw, 22px); }
+.premium-library .library-book-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 20px 21px 19px 23px;
+}
+.premium-library .library-book-tag { font-size: 12px; }
+.premium-library .library-book-name { font-size: clamp(18px, 2.2vw, 22px); }
+.premium-library .library-book-author { font-size: 14px; }
+.premium-library .library-book-description {
+  font-size: 14px;
+  line-height: 1.8;
+  -webkit-line-clamp: 3;
+  max-width: 66ch;
+}
+.premium-library .library-book-actions {
+  margin-top: auto;
+  padding-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.premium-library .library-book-actions a {
+  min-height: 44px;
+  padding: 8px 15px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.premium-library .library-book-actions .library-read-button {
+  min-width: 122px;
+  flex: 0 0 auto;
+}
+.premium-library .library-book-actions .library-audiobook-button {
+  color: #735327;
+  background: #fbf4e8;
+  border-color: #ddc9a3;
+}
+.premium-library .library-book-actions .library-audiobook-button:hover {
+  color: #513819;
+  background: #f4e7ce;
+}
+@media (max-width: 1040px) {
+  .premium-library .library-header-inner {
+    grid-template-columns: auto minmax(0,1fr);
+    gap: 4px 12px;
+  }
+  .library-main-nav { grid-column: 1 / -1; grid-row: 2; }
+  .library-account-nav { grid-column: 2; grid-row: 1; }
+  .library-main-link { min-width: 116px; }
+}
+@media (max-width: 640px) {
+  .premium-library .library-header-inner {
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 7px 6px;
+    justify-content: stretch;
+  }
+  .premium-library .library-brand { justify-self: start; }
+  .premium-library .library-brand-title { font-size: 20px; }
+  .premium-library .library-brand img { width: 33px; height: 33px; }
+  .library-account-nav { justify-self: end; }
+  .library-account-nav [data-slot="button"] { min-height: 40px; padding: 6px 7px; font-size: 12px; }
+  .library-main-nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0,1fr));
+    gap: 4px;
+  }
+  .library-main-link {
+    min-width: 0;
+    min-height: 55px;
+    padding: 7px 2px;
+    border: 1px solid #e2e9de;
+    border-radius: 9px;
+    font-size: 11px;
+    gap: 4px;
+    flex-direction: column;
+  }
+  .library-main-link svg { width: 17px; height: 17px; }
+  .premium-library .library-book-grid { gap: 11px; }
+  .premium-library .library-book-card { min-height: 162px; }
+  .premium-library .library-book-cover-link {
+    flex: 0 0 113px;
+    width: 113px;
+    padding: 11px 0 11px 10px;
+  }
+  .premium-library .library-book-cover { padding: 11px 9px; }
+  .premium-library .library-cover-title { font-size: 15px; }
+  .premium-library .library-cover-kicker { font-size: 8px; letter-spacing: .05em; }
+  .premium-library .library-cover-author { font-size: 9px; margin-top: 6px; }
+  .premium-library .library-cover-divider { margin-top: 7px; }
+  .premium-library .library-book-body { padding: 13px 10px 12px 11px; gap: 3px; }
+  .premium-library .library-book-name { font-size: 17px; line-height: 1.45; }
+  .premium-library .library-book-author { font-size: 12px; }
+  .premium-library .library-book-description { font-size: 12px; line-height: 1.65; -webkit-line-clamp: 3; }
+  .premium-library .library-book-actions { gap: 5px; padding-top: 9px; }
+  .premium-library .library-book-actions a {
+    min-height: 41px;
+    padding: 8px 9px;
+    font-size: 12px;
+    flex: 0 1 auto;
+  }
+  .premium-library .library-book-actions .library-read-button { min-width: 0; }
+}
+@media (max-width: 360px) {
+  .premium-library .library-book-cover-link { flex-basis: 100px; width: 100px; }
+  .premium-library .library-cover-title { font-size: 13px; }
+  .premium-library .library-book-body { padding: 10px 8px 10px 10px; }
+  .premium-library .library-book-name { font-size: 15px; }
+  .premium-library .library-book-description { -webkit-line-clamp: 2; }
+  .premium-library .library-book-actions a { padding: 7px 8px; font-size: 11px; }
+}
+
+/* Keep the loading state in the same compact one-book-per-row rhythm. */
+.premium-library .library-catalog [role="status"].library-book-grid > div {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 148px;
+}
+@media (max-width: 640px) {
+  .premium-library .library-catalog [role="status"].library-book-grid > div {
+    height: 130px;
+  }
+}

@@ -90,6 +90,48 @@ const { chromium } = require("playwright");
       await page.getByRole("button", { name: "목록으로 돌아가기" }).click();
       await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
     });
+    await step("single-book rows and distinct external audiobook buttons", async () => {
+      const fixturePage = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "ko-KR" });
+      const bookRows = [
+        { id: 9001, title: "메밀꽃 필 무렵", author: "이효석", genre: "modern",
+          description: "달빛 아래 봉평 장터와 메밀밭을 배경으로 펼쳐지는 이야기입니다.",
+          coverUrl: null, youtubeUrl: "https://www.youtube.com/watch?v=fixture", webtoonUrl: null, creativeGenre: null },
+        { id: 9002, title: "동백꽃", author: "김유정", genre: "modern",
+          description: "시골 청춘의 풋풋한 사랑과 해학을 담은 단편입니다.",
+          coverUrl: null, youtubeUrl: null, webtoonUrl: null, creativeGenre: null },
+      ];
+      try {
+        await fixturePage.route("**/api/trpc/**", async (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          const requestUrl = new URL(route.request().url());
+          const paths = requestUrl.pathname.split("/api/trpc/")[1]?.split(",") ?? [];
+          const items = paths.map((path) => ({ result: { data: { json: path === "books.list" ? bookRows : null } } }));
+          const batch = requestUrl.searchParams.get("batch") === "1";
+          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(batch ? items : items[0]) });
+        });
+        await fixturePage.goto(base + "/", { waitUntil: "domcontentloaded", timeout: 30000 });
+        const cards = fixturePage.locator("article.library-book-card");
+        await cards.nth(1).waitFor({ timeout: 15000 });
+        assert.equal(await cards.count(), 2);
+        const first = await cards.nth(0).boundingBox();
+        const second = await cards.nth(1).boundingBox();
+        assert.ok(first && second);
+        assert.ok(second.y >= first.y + first.height - 2, "books must stack one per row");
+        const cover = await cards.first().locator(".library-book-cover").boundingBox();
+        const details = await cards.first().locator(".library-book-body").boundingBox();
+        assert.ok(cover && details && details.x >= cover.x + cover.width - 2,
+          "cover must be left of title and description");
+        assert.equal(await cards.first().getByRole("link", { name: /외부 오디오북 열기/ }).count(), 1);
+        assert.equal(await cards.nth(1).getByRole("link", { name: /외부 오디오북 열기/ }).count(), 0);
+        assert.equal(await cards.first().getByRole("link", { name: "책 읽기", exact: true }).count(), 1);
+        assert.equal(await fixturePage.getByRole("navigation", { name: "책방 주요 메뉴" }).getByRole("link").count(), 4);
+        const bodyWidth = await fixturePage.evaluate(() => document.documentElement.scrollWidth);
+        const screenWidth = await fixturePage.evaluate(() => document.documentElement.clientWidth);
+        assert.ok(bodyWidth <= screenWidth + 2, "mobile overflow in card list: " + bodyWidth + " / " + screenWidth);
+      } finally {
+        await fixturePage.close();
+      }
+    });
     assert.deepEqual(errors, [], "Uncaught browser errors: " + errors.join(" | "));
     console.log("Read-only UI click smoke passed.");
   } catch (error) {
