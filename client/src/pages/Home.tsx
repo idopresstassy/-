@@ -72,6 +72,7 @@ export default function Home() {
   const sortedBooks = useMemo(() => {
     const filtered = genre === "foreign"
       ? (books ?? []).filter(book =>
+          book.genre === "foreign" &&
           (foreignRegion === "all" || getForeignRegion(book.author) === foreignRegion) &&
           (!effectiveForeignAuthor || book.author === effectiveForeignAuthor))
       : (books ?? []);
