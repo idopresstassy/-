@@ -1,3 +1,4 @@
+import "@/styles/readingSurfaces.css";
 import { browserUuid } from "@/lib/browserUuid";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
@@ -917,7 +918,7 @@ export default function Reader() {
   return (
     <div
       data-reader-theme={theme}
-      className={`reader-shell fixed inset-0 z-50 flex flex-col ${isEinkMode ? "reader-eink" : "transition-colors duration-300"} ${THEME_CLASSES[theme]}`}
+      className={`reader-shell reader-premium fixed inset-0 z-50 flex flex-col ${isEinkMode ? "reader-eink" : "transition-colors duration-300"} ${THEME_CLASSES[theme]}`}
     >
       {/* Header */}
       <header
@@ -943,7 +944,7 @@ export default function Reader() {
         <div className="reader-toolbar flex flex-wrap items-center justify-end gap-1" aria-label="전자책 읽기 도구">
           <button
             onClick={toggleAudioPlayback}
-            className={`flex flex-col items-center justify-center gap-0.5 min-w-[65px] px-1.5 py-1 hover:bg-black/5 rounded-lg transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
+            className={`reader-narration-button flex flex-col items-center justify-center gap-0.5 min-w-[65px] px-1.5 py-1 hover:bg-black/5 rounded-lg transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
             title={audioPending ? "낭독 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "뷰어 낭독 듣기"}
             aria-label={audioPending ? "낭독 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "뷰어 낭독 듣기"}
           >
