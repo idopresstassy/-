@@ -850,7 +850,7 @@ function CreativeReviewTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> 
 
 // ==================== MEMBERS TAB ====================
 function MembersTab() {
-  const { data: members, isLoading } = trpc.admin.users.useQuery();
+  const { data: members, isLoading, isError, refetch } = trpc.admin.users.useQuery();
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const { data: readingHistory, isLoading: historyLoading } = trpc.admin.userReadingHistory.useQuery(
     { userId: selectedUserId! },
@@ -859,6 +859,13 @@ function MembersTab() {
 
   if (isLoading) {
     return <div className="animate-pulse text-muted-foreground text-center py-12">회원 목록 로딩 중...</div>;
+  }
+
+  if (isError) {
+    return <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+      회원 목록을 불러오지 못했습니다. 회원이 0명이라는 뜻은 아닙니다.
+      <Button variant="outline" size="sm" className="ml-3" onClick={() => void refetch()}>다시 불러오기</Button>
+    </div>;
   }
 
   return (
