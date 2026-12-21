@@ -21,6 +21,15 @@ const { chromium } = require("playwright");
       await page.getByRole("heading", { name: "명작무료책방" }).waitFor();
       await page.getByRole("textbox", { name: "제목 또는 작가명 검색" }).waitFor();
     });
+    await step("classic premium hero and library palette render", async () => {
+      await page.getByRole("heading", { name: /좋은 책을 읽는 즐거움/ }).waitFor();
+      assert.equal(await page.locator(".premium-library").count(), 1);
+      const background = await page.locator(".premium-library").evaluate((el) => getComputedStyle(el).backgroundColor);
+      assert.equal(background, "rgb(247, 243, 234)");
+      const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+      const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(pageWidth <= viewportWidth + 2, "mobile horizontal overflow: " + pageWidth + " / " + viewportWidth);
+    });
     await step("category button state changes by click", async () => {
       const foreign = page.getByRole("button", { name: "해외", exact: true });
       await foreign.click();
