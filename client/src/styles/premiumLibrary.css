@@ -446,3 +446,15 @@
   .premium-library .library-book-description { -webkit-line-clamp: 2; }
   .premium-library .library-book-actions a { padding: 7px 8px; font-size: 11px; }
 }
+
+/* Keep the loading state in the same compact one-book-per-row rhythm. */
+.premium-library .library-catalog [role="status"].library-book-grid > div {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 148px;
+}
+@media (max-width: 640px) {
+  .premium-library .library-catalog [role="status"].library-book-grid > div {
+    height: 130px;
+  }
+}
