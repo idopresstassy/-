@@ -8,6 +8,7 @@ import { getSupabaseLoginRoute } from "@/lib/authNavigation";
 import { BRAND_LOGO_URL } from "@/lib/brand";
 import { readCatalogState, saveCatalogState } from "@/lib/catalogState";
 import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
+import { CATALOG_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FOREIGN_REGIONS, getForeignRegion, sliceCatalogPage, type ForeignRegion } from "@/lib/foreignCatalog";
 import { WEBTOON_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
 import { useState, useEffect, useMemo } from "react";
@@ -31,9 +32,15 @@ export default function Home() {
   const [search, setSearch] = useState(initialCatalog.search);
   const [searchInput, setSearchInput] = useState(initialCatalog.searchInput);
   const [sortOrder, setSortOrder] = useState<CatalogSortOrder>("default");
+  const [foreignRegion, setForeignRegion] = useState<ForeignRegion>(initialCatalog.foreignRegion ?? "all");
+  const [foreignAuthor, setForeignAuthor] = useState(initialCatalog.foreignAuthor ?? "");
+  const [catalogPage, setCatalogPage] = useState(initialCatalog.page ?? 0);
+  const [fullListSearch, setFullListSearch] = useState("");
+  const [fullListPage, setFullListPage] = useState(0);
   useEffect(() => {
-    saveCatalogState({ genre, creativeGenre, search, searchInput });
-  }, [genre, creativeGenre, search, searchInput]);
+    saveCatalogState({ genre, creativeGenre, search, searchInput,
+      ...(genre === "foreign" ? { foreignRegion, foreignAuthor } : {}), page: catalogPage });
+  }, [genre, creativeGenre, search, searchInput, foreignRegion, foreignAuthor, catalogPage]);
   const [showDonation, setShowDonation] = useState(false);
   const [showBookList, setShowBookList] = useState(false);
   useEffect(() => {
@@ -56,18 +63,55 @@ export default function Home() {
     booksQueryOptions,
   );
   const { data: donation } = trpc.donation.get.useQuery();
-  const sortedBooks = useMemo(() => sortCatalogBooks(books ?? [], sortOrder), [books, sortOrder]);
+  const foreignAuthors = useMemo(() => (
+    [...new Set((books ?? [])
+      .filter(book => book.genre === "foreign" && (foreignRegion === "all" || getForeignRegion(book.author) === foreignRegion))
+      .map(book => book.author))].sort((a, b) => a.localeCompare(b, "ko"))
+  ), [books, foreignRegion]);
+  const effectiveForeignAuthor = foreignAuthors.includes(foreignAuthor) ? foreignAuthor : "";
+  const sortedBooks = useMemo(() => {
+    const filtered = genre === "foreign"
+      ? (books ?? []).filter(book =>
+          (foreignRegion === "all" || getForeignRegion(book.author) === foreignRegion) &&
+          (!effectiveForeignAuthor || book.author === effectiveForeignAuthor))
+      : (books ?? []);
+    return sortCatalogBooks(filtered, sortOrder);
+  }, [books, sortOrder, genre, foreignRegion, effectiveForeignAuthor]);
+  const pagedBooks = useMemo(() => sliceCatalogPage(sortedBooks, catalogPage), [sortedBooks, catalogPage]);
+  const fullListMatches = useMemo(() => {
+    const term = fullListSearch.trim().toLocaleLowerCase("ko");
+    if (!term) return allBooks ?? [];
+    return (allBooks ?? []).filter(book =>
+      book.title.toLocaleLowerCase("ko").includes(term) || book.author.toLocaleLowerCase("ko").includes(term));
+  }, [allBooks, fullListSearch]);
+  const fullListResults = useMemo(
+    () => sliceCatalogPage(fullListMatches, fullListPage, FULL_LIST_PAGE_SIZE),
+    [fullListMatches, fullListPage],
+  );
   const hasSearch = search.trim().length > 0;
+  const changeCatalogPage = (next: number) => {
+    setCatalogPage(next);
+    requestAnimationFrame(() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const chooseGenre = (next: typeof genre) => {
+    setGenre(next);
+    setForeignRegion("all");
+    setForeignAuthor("");
+    setCatalogPage(0);
+  };
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const term = searchInput.trim();
     setSearchInput(term);
     setSearch(term);
+    setCatalogPage(0);
+    if (term) chooseGenre(undefined); // Search the entire library, not a stale category.
   };
   const clearSearch = () => {
     setSearchInput("");
     setSearch("");
+    setCatalogPage(0);
   };
 
   return (
@@ -154,14 +198,14 @@ export default function Home() {
             <p className="library-eyebrow">DISCOVER THE CLASSICS</p>
             <h2 className="library-section-title">읽고 싶은 분야를 골라보세요</h2>
           </div>
-          <Button variant="outline" className="min-h-11 border-[#c9d0c4] bg-[#fffdf8] text-[#315c4c] hover:bg-[#edf0e7]" onClick={() => setShowBookList(true)} aria-label="전체 도서 목록 열기">
+          <Button variant="outline" className="min-h-11 border-[#c9d0c4] bg-[#fffdf8] text-[#315c4c] hover:bg-[#edf0e7]" onClick={() => { setFullListSearch(""); setFullListPage(0); setShowBookList(true); }} aria-label="전체 도서 목록 열기">
             <List className="h-4 w-4" />
             전체목록 ({getBookCountLabel(allBooks, allBooksError)})
           </Button>
         </div>
         <div className="library-category-buttons" role="group" aria-label="도서 대분류">
           {GENRES.map((g) => (
-            <button type="button" key={g.label} onClick={() => setGenre(g.value)} aria-pressed={genre === g.value}>
+            <button type="button" key={g.label} onClick={() => chooseGenre(g.value)} aria-pressed={genre === g.value}>
               {g.label}
             </button>
           ))}
