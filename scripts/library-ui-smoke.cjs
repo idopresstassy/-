@@ -204,6 +204,71 @@ const { chromium } = require("playwright");
         await fixturePage.close();
       }
     });
+    await step("large catalog stays collapsed and overseas country/author browsing works", async () => {
+      const fixturePage = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "ko-KR" });
+      const rows = [
+        ...Array.from({ length: 30 }, (_, i) => ({ id: 3000 + i, title: "독일문학 " + (i + 1), author: "그림 형제", genre: "foreign" })),
+        ...Array.from({ length: 22 }, (_, i) => ({ id: 4000 + i, title: "프랑스문학 " + (i + 1), author: "기 드 모파상", genre: "foreign" })),
+        ...Array.from({ length: 4 }, (_, i) => ({ id: 5000 + i, title: "뉴질랜드문학 " + (i + 1), author: "캐서린 맨스필드", genre: "foreign" })),
+        { id: 6001, title: "한국 현대문학", author: "한국 작가", genre: "modern" },
+      ].map(row => ({ ...row, description: "문학 소개", coverUrl: null, youtubeUrl: null, webtoonUrl: null, creativeGenre: null }));
+      try {
+        await fixturePage.route("**/api/trpc/**", async (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          const url = new URL(route.request().url());
+          const names = url.pathname.split("/api/trpc/")[1]?.split(",") ?? [];
+          const results = names.map(name => ({ result: { data: { json: name === "books.list" ? rows : null } } }));
+          return route.fulfill({ status: 200, contentType: "application/json",
+            body: JSON.stringify(url.searchParams.get("batch") === "1" ? results : results[0]) });
+        });
+        await fixturePage.goto(base + "/", { waitUntil: "domcontentloaded", timeout: 30000 });
+        const cards = fixturePage.locator("article.library-book-card");
+        await cards.nth(19).waitFor({ timeout: 15000 });
+        assert.equal(await cards.count(), 20);
+        assert.match(await cards.first().innerText(), /독일문학 1/);
+        await fixturePage.getByRole("button", { name: "다음 도서 목록 보기" }).click();
+        assert.match(await cards.first().innerText(), /독일문학 21/);
+        assert.equal(await cards.count(), 20);
+        await fixturePage.getByRole("combobox", { name: "도서 목록 페이지 선택" }).selectOption("2");
+        assert.equal(await cards.count(), 17);
+        await fixturePage.getByRole("button", { name: "해외", exact: true }).click();
+        assert.equal(await cards.count(), 20);
+        const country = fixturePage.getByRole("group", { name: "해외문학 국가 선택" });
+        await country.getByRole("button", { name: /프랑스/ }).click();
+        assert.equal(await cards.count(), 20);
+        assert.match(await cards.first().innerText(), /프랑스문학 1/);
+        await fixturePage.getByRole("button", { name: "다음 도서 목록 보기" }).click();
+        assert.equal(await cards.count(), 2);
+        await fixturePage.getByRole("combobox", { name: "해외문학 작가 선택" }).selectOption("기 드 모파상");
+        assert.equal(await cards.count(), 20);
+        await country.getByRole("button", { name: /기타 국가/ }).click();
+        assert.equal(await cards.count(), 4);
+        assert.match(await cards.first().innerText(), /뉴질랜드문학 1/);
+        await fixturePage.getByRole("button", { name: "전체", exact: true }).click();
+        await fixturePage.getByRole("button", { name: "전체 도서 목록 열기" }).click();
+        const dialog = fixturePage.getByRole("dialog", { name: "전체 도서 목록" });
+        await dialog.waitFor();
+        assert.equal(await dialog.locator("a").count(), 36, "full list must start with at most 36 titles");
+        await dialog.getByRole("button", { name: "다음 목록" }).click();
+        assert.equal(await dialog.locator("a").count(), 21, "the second modal page holds remaining titles");
+        await dialog.getByRole("textbox", { name: "전체 목록 제목 또는 작가 검색" }).fill("프랑스문학");
+        assert.equal(await dialog.locator("a").count(), 22, "modal title search must filter links");
+        await fixturePage.keyboard.press("Escape");
+        assert.equal(await dialog.count(), 0);
+        await fixturePage.getByRole("button", { name: "해외", exact: true }).click();
+        await country.getByRole("button", { name: /독일/ }).click();
+        const search = fixturePage.getByRole("textbox", { name: "제목 또는 작가명 검색" });
+        await search.fill("한국 현대문학");
+        await fixturePage.getByRole("button", { name: "도서 검색" }).click();
+        assert.equal(await fixturePage.getByRole("button", { name: "해외", exact: true }).getAttribute("aria-pressed"), "false",
+          "new searches must not silently remain restricted to a country");
+        const screen = await fixturePage.evaluate(() => document.documentElement.clientWidth);
+        const pageWidth = await fixturePage.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(pageWidth <= screen + 2, "country filter pagination must not overflow mobile screen");
+      } finally {
+        await fixturePage.close();
+      }
+    });
     assert.deepEqual(errors, [], "Uncaught browser errors: " + errors.join(" | "));
     console.log("Read-only UI click smoke passed.");
   } catch (error) {
