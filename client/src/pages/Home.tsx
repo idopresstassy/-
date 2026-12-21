@@ -36,6 +36,17 @@ export default function Home() {
   }, [genre, creativeGenre, search, searchInput]);
   const [showDonation, setShowDonation] = useState(false);
   const [showBookList, setShowBookList] = useState(false);
+  useEffect(() => {
+    if (!showBookList && !showDonation) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowBookList(false);
+        setShowDonation(false);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showBookList, showDonation]);
 
   // 전체목록용 데이터 (필터 없이 전체)
   const { data: allBooks, isError: allBooksError, refetch: refetchAllBooks } = trpc.books.list.useQuery({}, booksQueryOptions);
@@ -256,7 +267,7 @@ export default function Home() {
       {/* Donation Modal */}
       {showDonation && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" onClick={() => setShowDonation(false)}>
-          <div className="bg-card rounded-lg p-6 max-w-md w-full mx-4 shadow-xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label="후원 안내" className="bg-card rounded-lg p-6 max-w-md w-full mx-4 shadow-xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-xl font-bold font-serif mb-4 text-foreground">후원 안내</h3>
             {donation ? (
               <div className="space-y-3 text-sm">
@@ -286,7 +297,7 @@ export default function Home() {
       {/* Book List Modal */}
       {showBookList && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" onClick={() => setShowBookList(false)}>
-          <div role="dialog" aria-modal="true" aria-label="전체 도서 목록" className="bg-card rounded-lg shadow-xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label="전체 도서 목록" className="bg-card rounded-lg shadow-xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-4 border-b border-border">
               <h3 className="text-lg font-bold font-serif text-foreground">전체 목록 <span className="text-sm font-normal text-muted-foreground">({getBookCountLabel(allBooks, allBooksError)}{allBooksError ? "" : "권"})</span></h3>
               <button onClick={() => setShowBookList(false)} aria-label="전체 도서 목록 닫기" className="p-2 hover:bg-secondary rounded">
