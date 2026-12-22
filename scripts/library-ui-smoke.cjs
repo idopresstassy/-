@@ -196,7 +196,13 @@ const { chromium } = require("playwright");
               "action buttons must share the full width equally");
           }
         }
-        assert.equal(await fixturePage.getByRole("navigation", { name: "책방 주요 메뉴" }).getByRole("link").count(), 4);
+        const mainNav = fixturePage.getByRole("navigation", { name: "책방 주요 메뉴" });
+        assert.equal(await mainNav.getByRole("link").count(), 5);
+        const navLabels = await mainNav.getByRole("link").allInnerTexts();
+        assert.deepEqual(navLabels.map((label) => label.trim()),
+          ["도서 보기", "내 책장", "독자마당", "무료게임", "무료웹툰"], "free game link sits right before free webtoon");
+        assert.equal(await mainNav.getByRole("link", { name: "무료게임" }).getAttribute("href"), "https://dopaplay.onrender.com/");
+        assert.equal(await mainNav.getByRole("link", { name: "무료게임" }).getAttribute("target"), "_blank");
         const bodyWidth = await fixturePage.evaluate(() => document.documentElement.scrollWidth);
         const screenWidth = await fixturePage.evaluate(() => document.documentElement.clientWidth);
         assert.ok(bodyWidth <= screenWidth + 2, "mobile overflow in card list: " + bodyWidth + " / " + screenWidth);

@@ -266,7 +266,7 @@
 .library-main-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   justify-content: center;
   align-items: center;
   min-width: 0;
@@ -276,9 +276,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   border: 1px solid transparent;
-  padding: 9px 13px;
+  padding: 8px 11px;
   border-radius: 12px;
   font-size: 14px;
   font-weight: 700;
@@ -383,7 +383,7 @@
   }
   .library-main-nav { grid-column: 1 / -1; grid-row: 2; }
   .library-account-nav { grid-column: 2; grid-row: 1; }
-  .library-main-link { min-width: 116px; }
+  .library-main-link { min-width: 104px; }
 }
 @media (max-width: 640px) {
   .premium-library .library-header-inner {
@@ -399,8 +399,8 @@
   .library-main-nav {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0,1fr));
-    gap: 4px;
+    grid-template-columns: repeat(5, minmax(0,1fr));
+    gap: 3px;
   }
   .library-main-link {
     min-width: 0;
