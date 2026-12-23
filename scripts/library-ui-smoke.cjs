@@ -200,9 +200,11 @@ const { chromium } = require("playwright");
         assert.equal(await mainNav.getByRole("link").count(), 5);
         const navLabels = await mainNav.getByRole("link").allInnerTexts();
         assert.deepEqual(navLabels.map((label) => label.trim()),
-          ["도서 보기", "내 책장", "독자마당", "무료게임", "무료웹툰"], "free game link sits right before free webtoon");
+          ["도서 보기", "내 책장", "독자마당", "무료게임", "쇼핑"], "shopping link replaces free webtoon in main navigation");
         assert.equal(await mainNav.getByRole("link", { name: "무료게임" }).getAttribute("href"), "https://dopaplay.onrender.com/");
         assert.equal(await mainNav.getByRole("link", { name: "무료게임" }).getAttribute("target"), "_blank");
+        assert.equal(await mainNav.getByRole("link", { name: "쇼핑" }).getAttribute("href"), "https://soyouhim.com/");
+        assert.equal(await mainNav.getByRole("link", { name: "쇼핑" }).getAttribute("target"), "_blank");
         const bodyWidth = await fixturePage.evaluate(() => document.documentElement.scrollWidth);
         const screenWidth = await fixturePage.evaluate(() => document.documentElement.clientWidth);
         assert.ok(bodyWidth <= screenWidth + 2, "mobile overflow in card list: " + bodyWidth + " / " + screenWidth);
