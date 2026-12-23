@@ -10,10 +10,16 @@ import { readCatalogState, saveCatalogState } from "@/lib/catalogState";
 import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
 import { CATALOG_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FOREIGN_REGIONS, getForeignRegion, sliceCatalogPage, type ForeignRegion } from "@/lib/foreignCatalog";
 import { GAME_SITE_URL, SHOPPING_SITE_URL } from "@/lib/externalLinks";
+import {
+  listLocalBookshelf,
+  removeFromLocalBookshelf,
+  subscribeLocalBookshelf,
+  toggleLocalBookshelf,
+} from "@/lib/localBookshelf";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
 import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
-import { BookOpen, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, ShoppingBag, Gamepad2, Palette, PenLine, MessageSquare } from "lucide-react";
+import { BookOpen, Bookmark, BookmarkCheck, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, ShoppingBag, Gamepad2, Palette, PenLine, MessageSquare } from "lucide-react";
 
 const GENRES = [
   { value: undefined, label: "전체" },
@@ -72,6 +78,75 @@ export default function Home() {
     booksQueryOptions,
   );
   const { data: donation } = trpc.donation.get.useQuery();
+
+  // Bookshelf toggle: signed-in readers use the server bookshelf, guests use this device.
+  const isLoggedIn = Boolean(user);
+  const { data: shelfBooks } = trpc.bookshelf.list.useQuery(undefined, { enabled: isLoggedIn });
+  const addToShelfMutation = trpc.bookshelf.add.useMutation();
+  const removeFromShelfMutation = trpc.bookshelf.remove.useMutation();
+  const utils = trpc.useUtils();
+  const serverShelfIds = useMemo(() => new Set((shelfBooks ?? []).map((item) => item.bookId)), [shelfBooks]);
+  const [localShelfIds, setLocalShelfIds] = useState<Set<number>>(() => new Set(listLocalBookshelf().map((book) => book.bookId)));
+  useEffect(() => subscribeLocalBookshelf(() => {
+    setLocalShelfIds(new Set(listLocalBookshelf().map((book) => book.bookId)));
+  }), []);
+  const [shelfPendingId, setShelfPendingId] = useState<number | null>(null);
+  const [shelfNotice, setShelfNotice] = useState("");
+  const toggleBookShelf = async (book: { id: number; title: string; author: string; genre?: string | null; coverUrl?: string | null }) => {
+    if (shelfPendingId !== null) return;
+    setShelfNotice("");
+    const localInput = {
+      bookId: book.id,
+      title: book.title,
+      author: book.author,
+      genre: book.genre ?? undefined,
+      coverUrl: book.coverUrl ?? null,
+    };
+    if (!isLoggedIn) {
+      const result = toggleLocalBookshelf(localInput);
+      setLocalShelfIds(new Set(result.books.map((item) => item.bookId)));
+      return;
+    }
+    const inServer = serverShelfIds.has(book.id);
+    const inLocal = localShelfIds.has(book.id);
+    setShelfPendingId(book.id);
+    try {
+      if (inServer || inLocal) {
+        if (inServer) {
+          await removeFromShelfMutation.mutateAsync({ bookId: book.id });
+          utils.bookshelf.list.setData(undefined, (prev) => prev?.filter((item) => item.bookId !== book.id));
+        }
+        if (inLocal) {
+          const next = removeFromLocalBookshelf(book.id);
+          setLocalShelfIds(new Set(next.map((item) => item.bookId)));
+        }
+        if (inServer) await utils.bookshelf.list.invalidate();
+      } else {
+        const added = await addToShelfMutation.mutateAsync({ bookId: book.id });
+        utils.bookshelf.list.setData(undefined, (prev) => {
+          const current = prev ?? [];
+          if (current.some((item) => item.bookId === book.id)) return current;
+          return [...current, {
+            id: added.id,
+            bookId: book.id,
+            createdAt: new Date(),
+            title: book.title,
+            author: book.author,
+            genre: book.genre ?? "classic",
+          }];
+        });
+        await utils.bookshelf.list.invalidate();
+      }
+    } catch {
+      setShelfNotice(
+        inServer || inLocal
+          ? "책을 내 책장에서 빼지 못했습니다. 잠시 후 다시 시도해 주세요."
+          : "책을 내 책장에 담지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    } finally {
+      setShelfPendingId(null);
+    }
+  };
   const foreignAuthors = useMemo(() => (
     [...new Set((books ?? [])
       .filter(book => book.genre === "foreign" && (foreignRegion === "all" || getForeignRegion(book.author) === foreignRegion))
@@ -304,8 +379,13 @@ export default function Home() {
           </div>
         ) : sortedBooks.length > 0 ? (
           <div className="library-paged-results">
+            {shelfNotice && (
+              <p role="status" aria-live="polite" className="library-shelf-notice">{shelfNotice}</p>
+            )}
             <div className="library-book-grid">
-            {pagedBooks.items.map((book) => (
+            {pagedBooks.items.map((book) => {
+              const isSaved = (isLoggedIn && serverShelfIds.has(book.id)) || localShelfIds.has(book.id);
+              return (
               <article key={book.id} className="library-book-card">
                 <Link href={"/read/" + book.id} className="library-book-cover-link" aria-label={book.title + " 책 읽기"}>
                   <div className="library-book-cover" data-genre={book.genre}>
@@ -335,9 +415,21 @@ export default function Home() {
                 </div>
                 <div
                   className="library-book-actions"
-                  data-action-count={1 + Number(Boolean(book.youtubeUrl)) + Number(Boolean(book.webtoonUrl))}
+                  data-action-count={2 + Number(Boolean(book.youtubeUrl)) + Number(Boolean(book.webtoonUrl))}
                   aria-label={book.title + " 이용 방법"}
                 >
+                    <button
+                      type="button"
+                      className="library-shelf-button"
+                      data-saved={isSaved ? "true" : "false"}
+                      aria-pressed={isSaved}
+                      aria-label={book.title + (isSaved ? " 내 책장에서 빼기" : " 내 책장에 담기")}
+                      disabled={shelfPendingId === book.id}
+                      onClick={() => void toggleBookShelf(book)}
+                    >
+                      {isSaved ? <BookmarkCheck className="h-4 w-4" aria-hidden="true" /> : <Bookmark className="h-4 w-4" aria-hidden="true" />}
+                      {isSaved ? "담김" : "담기"}
+                    </button>
                     <Link href={"/read/" + book.id} className="library-read-button">
                       <BookOpen className="h-4 w-4" /> 책 읽기
                     </Link>
@@ -353,7 +445,8 @@ export default function Home() {
                     )}
                 </div>
               </article>
-            ))}
+              );
+            })}
             </div>
             {pagedBooks.pageCount > 1 && (
               <nav className="library-page-nav" aria-label="도서 목록 페이지 이동">

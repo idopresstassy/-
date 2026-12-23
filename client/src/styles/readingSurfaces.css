@@ -134,6 +134,10 @@
   color: #496657;
   font-size: 11px;
 }
+.bookshelf-tag-local {
+  background: #e3efe4;
+  color: #285a40;
+}
 .bookshelf-book-actions {
   grid-column: 1 / -1;
   grid-row: 2;
