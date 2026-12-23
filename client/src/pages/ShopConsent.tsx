@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { loginLink, loginReturn } from "@/lib/authNavigation";
 
 const callback = "https://flefuzscqoqhzuwhtkqx.supabase.co/auth/v1/callback";
-const shopClient = import.meta.env.VITE_SOYOUHIM_CLIENT_ID;
+const shopClient = "61dc83ac-aeb8-4f7d-a736-99058c10cf8d";
 
 function finish(destination: string) {
   const url = new URL(destination);
@@ -24,7 +24,7 @@ export default function ShopConsent() {
   useEffect(() => {
     let active = true;
     async function load() {
-      if (!id || !shopClient || window.self !== window.top) throw new Error();
+      if (!id || window.self !== window.top) throw new Error();
       const session = await supabase.auth.getSession();
       if (!active) return;
       if (session.error) throw session.error;
