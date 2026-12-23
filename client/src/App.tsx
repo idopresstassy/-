@@ -10,6 +10,7 @@ import Admin from "./pages/Admin";
 import Bookshelf from "./pages/Bookshelf";
 import Creative from "./pages/Creative";
 import CommunityPage, { CommunityNewPage, CommunityPostPage } from "./components/Community";
+import ShopConsent from "./pages/ShopConsent";
 import Login from "./pages/Login";
 import AuthCallback from "./pages/AuthCallback";
 import Privacy from "./pages/Privacy";
@@ -29,6 +30,7 @@ function Router() {
       <Route path={"/community/new"} component={CommunityNewPage} />
       <Route path={"/community/:id"} component={CommunityPostPage} />
       <Route path={"/community"} component={CommunityPage} />
+      <Route path={"/oauth/consent"} component={ShopConsent} />
       <Route path={"/login"} component={Login} />
       <Route path={"/auth/callback"} component={AuthCallback} />
       <Route path={"/reset-password"} component={ResetPassword} />
