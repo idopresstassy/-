@@ -697,3 +697,66 @@
   .premium-library .library-page-nav { gap: 8px; }
   .premium-library .library-page-nav button { font-size: 12px; }
 }
+
+/* Card bookshelf toggle: 담기 / 담김 sits before 책 읽기 in the action strip. */
+.premium-library .library-book-actions[data-action-count="4"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.premium-library .library-book-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 5px;
+  gap: 6px;
+  border: 0;
+  border-right: 1px solid #e6e2d9;
+  border-radius: 0;
+  background: transparent;
+  color: #355b4b;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background .15s ease, color .15s ease;
+}
+.premium-library .library-book-actions > button:hover { background: #edf3eb; }
+.premium-library .library-book-actions > button:focus-visible {
+  outline: 2px solid #315c4c;
+  outline-offset: -2px;
+}
+.premium-library .library-book-actions > button:disabled { opacity: .65; cursor: wait; }
+.premium-library .library-book-actions > button.library-shelf-button[data-saved="true"] {
+  color: #fff;
+  background: #315c4c;
+  font-weight: 750;
+}
+.premium-library .library-book-actions > button.library-shelf-button[data-saved="true"]:hover {
+  background: #254b3b;
+}
+.premium-library .library-shelf-notice {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e6cfc4;
+  border-radius: 9px;
+  background: #fbf1ec;
+  color: #7b3f2a;
+  font-size: 13px;
+  line-height: 1.55;
+}
+@media (max-width: 640px) {
+  .premium-library .library-book-actions > button {
+    min-height: 44px;
+    padding: 7px 3px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .premium-library .library-book-actions > button svg { width: 15px; height: 15px; }
+  .premium-library .library-shelf-notice { font-size: 12px; }
+}

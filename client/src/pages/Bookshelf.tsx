@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { useOfflineCache } from "@/hooks/useOfflineCache";
 import {
   BookOpen,
+  Bookmark,
   Download,
   Trash2,
   ArrowLeft,
@@ -14,6 +15,12 @@ import {
   Loader2,
 } from "lucide-react";
 import { loginLink } from "@/lib/authNavigation";
+import {
+  listLocalBookshelf,
+  removeFromLocalBookshelf,
+  subscribeLocalBookshelf,
+  type LocalBookshelfBook,
+} from "@/lib/localBookshelf";
 
 export default function Bookshelf() {
   const { user } = useAuth();
@@ -25,6 +32,10 @@ export default function Bookshelf() {
     trpc.bookshelf.list.useQuery(undefined, { enabled: !!user });
   const removeFromShelfMutation = trpc.bookshelf.remove.useMutation();
   const utils = trpc.useUtils();
+
+  // Guest bookshelf saved from book cards (this device)
+  const [localBooks, setLocalBooks] = useState<LocalBookshelfBook[]>(() => listLocalBookshelf());
+  useEffect(() => subscribeLocalBookshelf(() => setLocalBooks(listLocalBookshelf())), []);
 
   // Offline cached books (all users)
   const [cachedBooks, setCachedBooks] = useState<
@@ -53,14 +64,29 @@ export default function Bookshelf() {
     setCachedBooks((prev) => prev.filter((b) => b.bookId !== bookId));
   };
 
-  const handleRemoveBook = async (book: { bookId: number; title: string; inCache: boolean; inServer: boolean }) => {
+  const handleRemoveLocal = (bookId: number) => {
+    setLocalBooks(removeFromLocalBookshelf(bookId));
+  };
+
+  const handleRemoveBook = async (book: {
+    bookId: number;
+    title: string;
+    inCache: boolean;
+    inServer: boolean;
+    inLocal: boolean;
+  }) => {
     if (removingBookId !== null) return;
-    if (!window.confirm(`“${book.title}”을(를) 내 책장에서 삭제할까요?${book.inCache ? "\n이 기기에 저장된 오프라인 파일도 삭제됩니다." : ""}`)) return;
+    const extraNotes = [
+      book.inCache ? "이 기기에 저장된 오프라인 파일도 삭제됩니다." : "",
+      book.inLocal ? "이 기기의 책장에서도 삭제됩니다." : "",
+    ].filter(Boolean);
+    if (!window.confirm(`“${book.title}”을(를) 내 책장에서 삭제할까요?${extraNotes.length ? "\n" + extraNotes.join(" ") : ""}`)) return;
     setActionError("");
     setRemovingBookId(book.bookId);
     try {
       if (book.inServer) await handleRemoveFromServer(book.bookId);
       if (book.inCache) await handleRemoveOffline(book.bookId);
+      if (book.inLocal) handleRemoveLocal(book.bookId);
     } catch {
       setActionError("책을 삭제하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.");
     } finally {
@@ -70,7 +96,7 @@ export default function Bookshelf() {
 
   const isLoading = serverLoading || loadingCached;
 
-  // Merge server books and cached books (avoid duplicates)
+  // Merge server, offline cached, and this-device books (priority: server > offline > local).
   const allBooks = (() => {
     const merged: Array<{
       bookId: number;
@@ -78,6 +104,7 @@ export default function Bookshelf() {
       author: string;
       inServer: boolean;
       inCache: boolean;
+      inLocal: boolean;
       genre?: string;
     }> = [];
 
@@ -91,6 +118,7 @@ export default function Bookshelf() {
           genre: sb.genre,
           inServer: true,
           inCache: cachedBooks.some((cb) => cb.bookId === sb.bookId),
+          inLocal: localBooks.some((lb) => lb.bookId === sb.bookId),
         });
       }
     }
@@ -104,6 +132,22 @@ export default function Bookshelf() {
           author: cb.author,
           inServer: false,
           inCache: true,
+          inLocal: localBooks.some((lb) => lb.bookId === cb.bookId),
+        });
+      }
+    }
+
+    // Add this-device books that are neither on the server nor offline cached
+    for (const lb of localBooks) {
+      if (!merged.some((m) => m.bookId === lb.bookId)) {
+        merged.push({
+          bookId: lb.bookId,
+          title: lb.title,
+          author: lb.author,
+          genre: lb.genre,
+          inServer: false,
+          inCache: false,
+          inLocal: true,
         });
       }
     }
@@ -135,7 +179,7 @@ export default function Bookshelf() {
         {!user && (
           <div className="bookshelf-notice">
             <p>
-              로그인하면 여러 기기에서 내 책장을 동기화할 수 있습니다. 오프라인 저장은 로그인 없이도 사용 가능합니다.
+              로그인하면 여러 기기에서 내 책장을 동기화할 수 있습니다. 로그인하지 않아도 이 기기에 담은 책과 오프라인 저장을 사용할 수 있습니다.
             </p>
             <a
               href={loginLink("/bookshelf")}
@@ -157,7 +201,7 @@ export default function Bookshelf() {
               아직 저장한 책이 없습니다
             </h2>
             <p className="text-sm text-[#63736a] mb-4">
-              도서를 읽으면서 오프라인 저장 버튼(↓)을 눌러 책을 추가하세요.
+              도서 카드의 담기 버튼이나 뷰어의 오프라인 저장 버튼(↓)을 눌러 책을 추가하세요.
             </p>
             <Link
               href="/"
@@ -190,6 +234,9 @@ export default function Bookshelf() {
                     {book.inServer && (
                       <span className="bookshelf-tag"><Download className="inline h-3 w-3" aria-hidden="true" /> 내 책장 저장</span>
                     )}
+                    {book.inLocal && !book.inServer && (
+                      <span className="bookshelf-tag bookshelf-tag-local"><Bookmark className="inline h-3 w-3" aria-hidden="true" /> 이 기기 책장</span>
+                    )}
                   </div>
                 </div>
                 <div className="bookshelf-book-actions">
@@ -215,9 +262,10 @@ export default function Bookshelf() {
         <div className="bookshelf-help">
           <h3>오프라인 읽기 안내</h3>
           <ul>
+            <li>도서 카드의 담기 버튼으로 읽고 싶은 책을 내 책장에 담을 수 있습니다</li>
             <li>이북 뷰어에서 ↓ 버튼을 누르면 오프라인 저장됩니다</li>
             <li>오프라인 저장된 책은 인터넷 없이도 읽을 수 있습니다</li>
-            <li>브라우저 캐시를 삭제하면 저장된 데이터도 사라집니다</li>
+            <li>브라우저 캐시를 삭제하면 이 기기에 담은 책과 저장된 데이터도 사라집니다</li>
             {user && (
               <li>
                 • 로그인 상태에서는 서버에도 책장이 저장되어 다른 기기에서도

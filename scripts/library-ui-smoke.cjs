@@ -174,12 +174,22 @@ const { chromium } = require("playwright");
         assert.equal(await cards.first().getByRole("link", { name: /외부 오디오북 열기/ }).count(), 1);
         assert.equal(await cards.nth(1).getByRole("link", { name: /외부 오디오북 열기/ }).count(), 0);
         assert.equal(await cards.first().getByRole("link", { name: "책 읽기", exact: true }).count(), 1);
-        for (const [index, expectedCount] of [2, 1, 3].entries()) {
+        for (const [index, expectedLinkCount] of [2, 1, 3].entries()) {
           const card = cards.nth(index);
           const actions = card.locator(".library-book-actions");
+          const expectedCount = expectedLinkCount + 1;
           assert.equal(await actions.getAttribute("data-action-count"), String(expectedCount));
           const links = actions.locator("a");
-          assert.equal(await links.count(), expectedCount);
+          assert.equal(await links.count(), expectedLinkCount);
+          const shelfButton = actions.locator(".library-shelf-button");
+          assert.equal(await shelfButton.count(), 1);
+          assert.equal(await shelfButton.getAttribute("aria-pressed"), "false");
+          assert.equal((await shelfButton.innerText()).trim(), "담기");
+          const controls = actions.locator("a, button");
+          assert.equal(await controls.count(), expectedCount);
+          assert.equal(await controls.first().evaluate((el) => el.tagName), "BUTTON",
+            "담기 toggle comes before 책 읽기 in the action strip");
+          assert.equal(await controls.nth(1).evaluate((el) => el.classList.contains("library-read-button")), true);
           const cardBounds = await card.boundingBox();
           const barBounds = await actions.boundingBox();
           const coverBounds = await card.locator(".library-book-cover").boundingBox();
@@ -190,12 +200,36 @@ const { chromium } = require("playwright");
           assert.ok(Math.abs(barBounds.width - cardBounds.width) < 3, "action strip spans the entire card width");
           assert.ok(barBounds.height >= 44, "action strip remains touch accessible");
           for (let j = 0; j < expectedCount; j++) {
-            const linkBounds = await links.nth(j).boundingBox();
-            assert.ok(linkBounds);
-            assert.ok(Math.abs(linkBounds.width - barBounds.width / expectedCount) < 3,
+            const controlBounds = await controls.nth(j).boundingBox();
+            assert.ok(controlBounds);
+            assert.ok(Math.abs(controlBounds.width - barBounds.width / expectedCount) < 3,
               "action buttons must share the full width equally");
           }
         }
+        const firstShelfButton = cards.first().locator(".library-shelf-button");
+        await firstShelfButton.click();
+        await fixturePage.waitForFunction(() =>
+          document.querySelector("article.library-book-card .library-shelf-button")?.getAttribute("aria-pressed") === "true");
+        assert.equal((await firstShelfButton.innerText()).trim(), "담김");
+        assert.equal(await firstShelfButton.getAttribute("aria-label"), "메밀꽃 필 무렵 내 책장에서 빼기");
+        await fixturePage.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+        await cards.nth(2).waitFor({ timeout: 15000 });
+        assert.equal(await cards.first().locator(".library-shelf-button").getAttribute("aria-pressed"), "true",
+          "guest bookshelf choice survives reload");
+        await fixturePage.getByRole("link", { name: "내 책장" }).click();
+        await fixturePage.getByRole("heading", { name: "내 책장" }).waitFor();
+        const shelfCard = fixturePage.locator("article.bookshelf-book").filter({ hasText: "메밀꽃 필 무렵" });
+        await shelfCard.waitFor({ timeout: 15000 });
+        assert.equal(await fixturePage.locator("article.bookshelf-book").count(), 1);
+        assert.match(await shelfCard.innerText(), /이 기기 책장/);
+        fixturePage.once("dialog", (dialog) => dialog.accept());
+        await shelfCard.getByRole("button", { name: "메밀꽃 필 무렵 내 책장에서 삭제" }).click();
+        await fixturePage.getByRole("heading", { name: "아직 저장한 책이 없습니다" }).waitFor({ timeout: 10000 });
+        await fixturePage.getByRole("button", { name: "도서 목록으로 돌아가기" }).click();
+        await fixturePage.getByRole("heading", { name: "명작무료책방" }).waitFor();
+        await cards.nth(2).waitFor({ timeout: 15000 });
+        assert.equal(await cards.first().locator(".library-shelf-button").getAttribute("aria-pressed"), "false",
+          "removing from 내 책장 also clears the card toggle");
         const mainNav = fixturePage.getByRole("navigation", { name: "책방 주요 메뉴" });
         assert.equal(await mainNav.getByRole("link").count(), 5);
         const navLabels = await mainNav.getByRole("link").allInnerTexts();
