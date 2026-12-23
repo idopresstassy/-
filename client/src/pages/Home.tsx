@@ -9,11 +9,11 @@ import { BRAND_LOGO_URL } from "@/lib/brand";
 import { readCatalogState, saveCatalogState } from "@/lib/catalogState";
 import { sortCatalogBooks, type CatalogSortOrder } from "@/lib/catalogSort";
 import { CATALOG_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FOREIGN_REGIONS, getForeignRegion, sliceCatalogPage, type ForeignRegion } from "@/lib/foreignCatalog";
-import { GAME_SITE_URL, WEBTOON_SITE_URL } from "@/lib/externalLinks";
+import { GAME_SITE_URL, SHOPPING_SITE_URL } from "@/lib/externalLinks";
 import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@shared/creative";
 import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
-import { BookOpen, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, BookImage, Gamepad2, Palette, PenLine, MessageSquare } from "lucide-react";
+import { BookOpen, Search, Headphones, LogIn, LogOut, Settings, List, X, Library, ShoppingBag, Gamepad2, Palette, PenLine, MessageSquare } from "lucide-react";
 
 const GENRES = [
   { value: undefined, label: "전체" },
@@ -146,8 +146,8 @@ export default function Home() {
             <a href={GAME_SITE_URL} target="_blank" rel="noopener noreferrer" className="library-main-link">
               <Gamepad2 className="h-4 w-4" /> 무료게임
             </a>
-            <a href={WEBTOON_SITE_URL} target="_blank" rel="noopener noreferrer" className="library-main-link">
-              <BookImage className="h-4 w-4" /> 무료웹툰
+            <a href={SHOPPING_SITE_URL} target="_blank" rel="noopener noreferrer" className="library-main-link">
+              <ShoppingBag className="h-4 w-4" /> 쇼핑
             </a>
           </nav>
           <div className="library-account-nav">
