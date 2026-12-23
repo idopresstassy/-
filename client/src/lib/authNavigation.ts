@@ -30,6 +30,12 @@ export function loginReturn(next: string | null) {
     if (!next.startsWith("/") || url.origin !== "https://korealib.com")
       return "/";
     if (/^\/read\/[1-9]\d*$/.test(url.pathname)) return url.pathname;
+    if (url.pathname === "/oauth/consent") {
+      const id = url.searchParams.get("authorization_id");
+      if (!id || !/^[a-zA-Z0-9_-]{16,160}$/.test(id) ||
+          url.searchParams.getAll("authorization_id").length !== 1) return "/";
+      return "/oauth/consent?authorization_id=" + id;
+    }
     if (url.pathname === "/bookshelf" || url.pathname === "/creative")
       return url.pathname;
     return communityLoginReturn(next);
