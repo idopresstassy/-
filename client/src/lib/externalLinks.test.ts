@@ -7,7 +7,7 @@ describe("externalLinks", () => {
   });
 
   it("opens the free game destination over HTTPS", () => {
-    expect(GAME_SITE_URL).toBe("https://dopaplay.onrender.com/");
+    expect(GAME_SITE_URL).toBe("https://dopa-x.onrender.com/");
   });
 
   it("opens the curated shopping destination over HTTPS", () => {

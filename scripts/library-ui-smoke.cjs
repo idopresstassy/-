@@ -235,7 +235,7 @@ const { chromium } = require("playwright");
         const navLabels = await mainNav.getByRole("link").allInnerTexts();
         assert.deepEqual(navLabels.map((label) => label.trim()),
           ["도서 보기", "내 책장", "독자마당", "무료게임", "쇼핑"], "shopping link replaces free webtoon in main navigation");
-        assert.equal(await mainNav.getByRole("link", { name: "무료게임" }).getAttribute("href"), "https://dopaplay.onrender.com/");
+        assert.equal(await mainNav.getByRole("link", { name: "무료게임" }).getAttribute("href"), "https://dopa-x.onrender.com/");
         assert.equal(await mainNav.getByRole("link", { name: "무료게임" }).getAttribute("target"), "_blank");
         assert.equal(await mainNav.getByRole("link", { name: "쇼핑" }).getAttribute("href"), "https://soyouhim.com/");
         assert.equal(await mainNav.getByRole("link", { name: "쇼핑" }).getAttribute("target"), "_blank");
