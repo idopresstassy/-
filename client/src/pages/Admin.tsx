@@ -11,7 +11,7 @@ import { CREATIVE_GENRES, CREATIVE_GENRE_LABELS, type CreativeGenre } from "@sha
 import { toast } from "sonner";
 import { useState, useRef, useMemo } from "react";
 import { useLocation } from "wouter";
-import { ChevronLeft, Plus, Trash2, Edit, Save, X, Upload, Loader2, Users, BarChart3, BookOpen, Mail, Send, Calendar, TrendingUp, PenLine, Check, Ban, Mic, Search, MessageSquare } from "lucide-react";
+import { ChevronLeft, Plus, Trash2, Edit, Save, X, Upload, Loader2, Users, BarChart3, BookOpen, Mail, Send, Calendar, TrendingUp, PenLine, Check, Ban, Mic, Search, MessageSquare, RefreshCcw } from "lucide-react";
 import { Line, LineChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 
@@ -22,7 +22,7 @@ const GENRE_OPTIONS = [
   { value: "creative" as const, label: "창작" },
 ];
 
-type AdminTab = "community" | "dashboard" | "books" | "creative" | "audio" | "members" | "email" | "donation";
+type AdminTab = "community" | "dashboard" | "books" | "sync" | "creative" | "audio" | "members" | "email" | "donation";
 
 const visitorChartConfig = {
   visitors: {
@@ -67,6 +67,7 @@ export default function Admin() {
   const tabs = [
     { id: "dashboard" as const, label: "대시보드", icon: BarChart3 },
     { id: "books" as const, label: "도서 관리", icon: BookOpen },
+    { id: "sync" as const, label: "원고 동기화", icon: RefreshCcw },
     { id: "community" as const, label: "독자마당 관리", icon: MessageSquare },
     { id: "creative" as const, label: "창작 원고 검수", icon: PenLine },
     { id: "audio" as const, label: "낭독 음성 관리", icon: Mic },
@@ -94,6 +95,8 @@ export default function Admin() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
+              type="button"
+              aria-pressed={activeTab === tab.id}
               className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === tab.id
                   ? "border-primary text-primary"
@@ -110,6 +113,7 @@ export default function Admin() {
       <div className="container py-8">
         {activeTab === "dashboard" && <DashboardTab />}
         {activeTab === "books" && <BooksTab utils={utils} />}
+        {activeTab === "sync" && <BookSyncTab />}
         {activeTab === "community" && <CommunityBoard manage />}
         {activeTab === "creative" && <CreativeReviewTab utils={utils} />}
         {activeTab === "audio" && <AudioCacheTab utils={utils} />}
@@ -121,17 +125,139 @@ export default function Admin() {
   );
 }
 
+
+// ==================== GOOGLE DOCS MIRROR PILOT ====================
+function BookSyncTab() {
+  const { data, isLoading, isError, error, refetch } = trpc.admin.bookSync.list.useQuery(undefined, {
+    refetchInterval: 30_000,
+  });
+  const [lastResult, setLastResult] = useState("");
+  const [showAllSyncBooks, setShowAllSyncBooks] = useState(false);
+  const runOne = trpc.admin.bookSync.runOne.useMutation({
+    onSuccess: async result => {
+      setLastResult(result.status === "failed" ? "동기화 실패: " + result.message : result.message);
+      await refetch();
+    },
+    onError: err => setLastResult("요청 실패: " + err.message),
+  });
+  const runPilot = trpc.admin.bookSync.runPilot.useMutation({
+    onSuccess: async result => {
+      const done = result.results.filter(x => x.status === "updated").length;
+      const failed = result.results.filter(x => x.status === "failed").length;
+      const unchanged = result.results.filter(x => x.status === "unchanged").length;
+      setLastResult(result.running
+        ? "다른 동기화가 진행 중입니다."
+        : "시험 동기화 결과: 업데이트 " + done + "권 · 변경 없음 " + unchanged + "권 · 실패 " + failed + "권");
+      await refetch();
+    },
+    onError: err => setLastResult("요청 실패: " + err.message),
+  });
+  const busy = runOne.isPending || runPilot.isPending;
+  const syncItems = data?.items ?? [];
+  const syncedCount = syncItems.filter(x => x.hasCachedContent).length;
+  const failedCount = syncItems.filter(x => x.status === "failed").length;
+  const pendingCount = syncItems.filter(x => x.status === "pending").length;
+  const prioritizedItems = [...syncItems].sort((a, b) =>
+    Number(b.status === "failed") - Number(a.status === "failed") ||
+    Number(b.status === "pending") - Number(a.status === "pending") || a.bookId - b.bookId
+  );
+  const visibleItems = showAllSyncBooks ? prioritizedItems : prioritizedItems.slice(0, 12);
+  const toTime = (date: string | null) => date ? new Date(date).toLocaleString("ko-KR") : "아직 없음";
+  const status = (value: string) => value === "updated" ? "동기화 완료"
+    : value === "unchanged" ? "변경 없음" : value === "failed" ? "동기화 실패" : "대기 중";
+
+  return <section className="space-y-5" aria-label="원고 자동 동기화 시험">
+    <div className="rounded-xl border border-[#d8e4d6] bg-[#f3f7f1] p-5 space-y-2">
+      <h2 className="text-xl font-bold text-[#315c4c]">구글 드라이브 원고 ↔ 서버 읽기용 사본</h2>
+      <p className="text-sm leading-7 text-[#425b4b]">
+        구글 문서가 편집 원본이며, Supabase에는 독자에게 보여줄 본문 사본을 저장합니다.
+        2단계는 최대 50권을 시험합니다. 원본을 삭제하거나 변경하지 않습니다.
+        구글 문서 접근에 실패하거나 본문이 비정상적으로 짧아지면 이전 서버 내용을 유지합니다.
+      </p>
+      <p className="text-sm font-semibold text-[#315c4c]">
+        5분 자동 확인: {data?.autoEnabled ? "실행 중 (Render 서버가 켜져 있을 때)" : "비활성화"}
+      </p>
+    </div>
+    <div className="flex flex-wrap gap-2 items-center">
+      <Button onClick={() => {
+        if (window.confirm("등록된 시험 도서 최대 50권의 구글 원문을 확인하고 변경된 서버 사본만 업데이트할까요? 완료까지 시간이 걸릴 수 있습니다.")) {
+          setLastResult("");
+          runPilot.mutate();
+        }
+      }} disabled={busy || !data?.items?.length} className="min-h-11 bg-[#315c4c] hover:bg-[#254e3c]">
+        {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCcw className="h-4 w-4 mr-2" />}
+        시험 {syncItems.length}권 지금 동기화
+      </Button>
+      <Button variant="outline" className="min-h-11" onClick={() => void refetch()} disabled={busy}>상태 새로고침</Button>
+    </div>
+    {data && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm" role="status">
+      <div className="rounded-lg border p-3">시험 대상<br /><strong>{syncItems.length}권</strong></div>
+      <div className="rounded-lg border p-3">서버 본문 있음<br /><strong>{syncedCount}권</strong></div>
+      <div className="rounded-lg border p-3">확인 대기<br /><strong>{pendingCount}권</strong></div>
+      <div className={`rounded-lg border p-3 ${failedCount ? "border-red-300 bg-red-50" : ""}`}>오류<br /><strong>{failedCount}권</strong></div>
+    </div>}
+    {lastResult && <div role="status" className="rounded-lg border bg-white p-3 text-sm">{lastResult}</div>}
+    {isLoading ? <p role="status">동기화 상태를 불러오는 중입니다.</p>
+      : isError ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          상태를 불러오지 못했습니다: {error?.message}
+          <Button variant="outline" size="sm" className="ml-3" onClick={() => void refetch()}>다시 불러오기</Button>
+        </div>
+      : data?.items?.length ? <div className="space-y-2">
+          {visibleItems.map(item => <article key={item.bookId} className="rounded-xl border border-[#e0dfd3] bg-white p-4">
+            <div className="flex flex-wrap justify-between items-start gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <h3 className="font-bold text-[#283f32]">{item.title}</h3>
+                <p className="text-xs text-muted-foreground">{item.author} · #{item.bookId}</p>
+                <p className="text-sm">상태: <strong>{status(item.status)}</strong> · {item.hasCachedContent ? "서버 사본 있음" : "서버 사본 없음"}</p>
+                <p className="text-xs text-muted-foreground">최종 확인 {toTime(item.checkedAt)} · 최종 반영 {toTime(item.syncedAt)}</p>
+                {item.error && <p role="alert" className="text-xs text-red-700">오류: {item.error}</p>}
+              </div>
+              <Button type="button" variant="outline" size="sm" className="min-h-11"
+                disabled={busy || !item.enabled} onClick={() => {
+                  setLastResult("");
+                  runOne.mutate({ bookId: item.bookId });
+                }}>
+                <RefreshCcw className="h-4 w-4 mr-1" /> 지금 확인
+              </Button>
+            </div>
+          </article>)}
+          {syncItems.length > 12 && <Button type="button" variant="outline" className="min-h-11 w-full"
+            onClick={() => setShowAllSyncBooks(v => !v)}>
+            {showAllSyncBooks ? "목록 접기" : "나머지 " + (syncItems.length - 12) + "권 더 보기"}
+          </Button>}
+        </div>
+      : <p className="rounded-lg border p-4">등록된 시험 도서가 없습니다. 데이터베이스에 시험 도서를 등록해야 합니다.</p>}
+    <p className="text-xs leading-6 text-muted-foreground">
+      동기화는 구글 문서를 5분마다 확인하여 내용이 바뀐 경우에만 저장합니다.
+      기존 서버 본문을 변경할 때 이전 버전을 보관합니다. 시험 대상이 아닌 도서는 기존 읽기 방식을 유지합니다.
+    </p>
+  </section>;
+}
+
 // ==================== DASHBOARD TAB ====================
 function DashboardTab() {
-  const { data: stats, isLoading } = trpc.admin.stats.useQuery();
-  const { data: audioUsage } = trpc.admin.bookAudioUsage.useQuery();
+  const { data: stats, isLoading, isError, error, refetch } = trpc.admin.stats.useQuery();
+  const { data: audioUsage, isError: audioUsageError, isLoading: audioUsageLoading } = trpc.admin.bookAudioUsage.useQuery();
 
   if (isLoading) {
-    return <div className="animate-pulse text-muted-foreground text-center py-12">통계 로딩 중...</div>;
+    return <div className="animate-pulse text-muted-foreground text-center py-12" role="status">통계 로딩 중...</div>;
+  }
+  if (isError || !stats) {
+    return (
+      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 space-y-3">
+        <h2 className="font-bold text-red-800">통계를 불러오지 못했습니다.</h2>
+        <p className="text-sm text-red-700">방문 기록의 일부만 보여주거나 0명으로 표시하지 않습니다. 잠시 후 다시 확인해 주세요.</p>
+        <p className="text-xs text-red-700">{error?.message}</p>
+        <Button variant="outline" onClick={() => void refetch()}>통계 다시 불러오기</Button>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
+      <div className="rounded-lg border border-[#d9e2d7] bg-[#f2f6f0] px-4 py-3 text-sm text-[#315c4c]">
+        방문자 통계는 한국 시간(Asia/Seoul) 기준이며, 같은 접속 식별값은 기간 안에서 한 번만 셉니다. 실제 사람 수와 차이가 있을 수 있습니다.
+      </div>
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="border border-border rounded-lg p-6 bg-card">
@@ -152,7 +278,7 @@ function DashboardTab() {
               <BarChart3 className="w-5 h-5 text-green-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">오늘 방문자</p>
+              <p className="text-sm text-muted-foreground">오늘 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.todayVisitors ?? 0}명</p>
             </div>
           </div>
@@ -176,7 +302,7 @@ function DashboardTab() {
             </div>
             <div>
               <p className="text-sm text-muted-foreground">이번 달 AI 낭독 사용량</p>
-              <p className="text-xl font-bold">{(audioUsage?.charactersUsed ?? 0).toLocaleString()} / {(audioUsage?.characterLimit ?? 900000).toLocaleString()}자</p>
+              <p className="text-xl font-bold">{audioUsageLoading ? "조회 중…" : audioUsageError ? "집계 오류" : `${(audioUsage?.charactersUsed ?? 0).toLocaleString()} / ${(audioUsage?.characterLimit ?? 900000).toLocaleString()}자`}</p>
             </div>
           </div>
         </div>
@@ -190,7 +316,7 @@ function DashboardTab() {
               <Calendar className="w-5 h-5 text-cyan-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">주간 방문자 (7일)</p>
+              <p className="text-sm text-muted-foreground">최근 7일 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.weeklyVisitors ?? 0}명</p>
             </div>
           </div>
@@ -202,7 +328,7 @@ function DashboardTab() {
               <TrendingUp className="w-5 h-5 text-orange-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">월별 방문자 (이번 달)</p>
+              <p className="text-sm text-muted-foreground">이번 달 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.monthlyVisitors ?? 0}명</p>
             </div>
           </div>
@@ -214,7 +340,7 @@ function DashboardTab() {
               <BarChart3 className="w-5 h-5 text-rose-600" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">연별 방문자 (올해)</p>
+              <p className="text-sm text-muted-foreground">올해 방문자 (추정)</p>
               <p className="text-2xl font-bold">{stats?.yearlyVisitors ?? 0}명</p>
             </div>
           </div>
@@ -225,7 +351,7 @@ function DashboardTab() {
       <section className="border border-border rounded-lg p-5 md:p-6 bg-card">
         <div className="flex flex-col gap-1 mb-4">
           <h2 className="text-lg font-bold">최근 14일 방문자 추이</h2>
-          <p className="text-sm text-muted-foreground">날짜별 고유 방문자 수를 한국 시간 기준으로 표시합니다.</p>
+          <p className="text-sm text-muted-foreground">날짜별 중복 접속을 제외한 방문 식별값 수를 한국 시간 기준으로 표시합니다.</p>
         </div>
         {stats?.dailyVisitors && stats.dailyVisitors.length > 0 ? (
           <ChartContainer config={visitorChartConfig} className="h-[260px] w-full aspect-auto">
@@ -260,7 +386,7 @@ function DashboardTab() {
                   <th className="text-left py-2 px-3">순위</th>
                   <th className="text-left py-2 px-3">제목</th>
                   <th className="text-left py-2 px-3">작가</th>
-                  <th className="text-right py-2 px-3">독자 수</th>
+                  <th className="text-right py-2 px-3">고유 열람</th>
                 </tr>
               </thead>
               <tbody>
@@ -269,7 +395,7 @@ function DashboardTab() {
                     <td className="py-2 px-3 font-medium">{idx + 1}</td>
                     <td className="py-2 px-3">{book.title}</td>
                     <td className="py-2 px-3 text-muted-foreground">{book.author}</td>
-                    <td className="py-2 px-3 text-right">{book.readerCount}명</td>
+                    <td className="py-2 px-3 text-right">{book.readerCount.toLocaleString()}건</td>
                   </tr>
                 ))}
               </tbody>
@@ -406,12 +532,14 @@ function AudioCacheTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
 
 // ==================== BOOKS TAB ====================
 function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
-  const { data: books, isLoading: booksLoading } = trpc.books.list.useQuery({});
+  const { data: books, isLoading: booksLoading, isError: booksError, refetch: refetchBooks } = trpc.books.list.useQuery({});
   const createBook = trpc.books.create.useMutation({ onSuccess: () => utils.books.list.invalidate() });
   const updateBook = trpc.books.update.useMutation({ onSuccess: () => utils.books.list.invalidate() });
   const deleteBook = trpc.books.delete.useMutation({ onSuccess: () => utils.books.list.invalidate() });
 
   const [editingBook, setEditingBook] = useState<number | null>(null);
+  const [loadingBookDetail, setLoadingBookDetail] = useState(false);
+  const editRequestId = useRef(0);
   const [bookForm, setBookForm] = useState({ title: "", author: "", genre: "classic" as "classic" | "modern" | "foreign" | "creative", creativeGenre: "other" as CreativeGenre, content: "", description: "", youtubeUrl: "", googleDriveUrl: "", webtoonUrl: "" });
   const [showAddBook, setShowAddBook] = useState(false);
   const [bookSearch, setBookSearch] = useState("");
@@ -432,13 +560,16 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
   // AI 분석 관련 상태
 
   const startEditBook = async (book: { id: number; title: string; author: string; genre: string; creativeGenre?: CreativeGenre | null; description?: string | null; youtubeUrl?: string | null; googleDriveUrl?: string | null; webtoonUrl?: string | null }) => {
+    const requestId = ++editRequestId.current;
     setEditingBook(book.id);
+    setLoadingBookDetail(true);
+    // Never put temporary loading text in editable book content.
     setBookForm({
       title: book.title,
       author: book.author,
       genre: book.genre as "classic" | "modern" | "foreign" | "creative",
       creativeGenre: book.creativeGenre ?? "other",
-      content: "로딩 중...",
+      content: "",
       description: book.description || "",
       youtubeUrl: book.youtubeUrl || "",
       googleDriveUrl: book.googleDriveUrl || "",
@@ -446,22 +577,45 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
     });
     try {
       const fullBook = await utils.books.getById.fetch({ id: book.id });
-      setBookForm(prev => ({ ...prev, content: fullBook.content || "", description: fullBook.description || "", googleDriveUrl: fullBook.googleDriveUrl || "" }));
+      // Ignore stale fetches when the administrator switches books or cancels.
+      if (editRequestId.current !== requestId) return;
+      setBookForm(prev => ({
+        ...prev,
+        content: fullBook.content || "",
+        description: fullBook.description || "",
+        googleDriveUrl: fullBook.googleDriveUrl || "",
+      }));
     } catch {
-      setBookForm(prev => ({ ...prev, content: "" }));
+      if (editRequestId.current === requestId) {
+        setEditingBook(null);
+        toast.error("도서 본문을 확인하지 못했습니다. 기존 자료 보호를 위해 편집을 취소했습니다.");
+      }
+    } finally {
+      if (editRequestId.current === requestId) setLoadingBookDetail(false);
     }
   };
 
+  const cancelEditBook = () => {
+    ++editRequestId.current;
+    setLoadingBookDetail(false);
+    setEditingBook(null);
+  };
+
   const handleSaveBook = async () => {
-    if (!editingBook) return;
+    if (!editingBook || loadingBookDetail || updateBook.isPending) return;
     const data: Record<string, string | null> = { title: bookForm.title, author: bookForm.author, genre: bookForm.genre, creativeGenre: bookForm.genre === "creative" ? bookForm.creativeGenre : null };
     if (bookForm.youtubeUrl) data.youtubeUrl = bookForm.youtubeUrl;
     if (bookForm.content) data.content = bookForm.content;
     if (bookForm.description) data.description = bookForm.description;
     if (bookForm.googleDriveUrl) data.googleDriveUrl = bookForm.googleDriveUrl;
     if (bookForm.webtoonUrl) data.webtoonUrl = bookForm.webtoonUrl;
-    await updateBook.mutateAsync({ id: editingBook, ...data } as any);
-    setEditingBook(null);
+    try {
+      await updateBook.mutateAsync({ id: editingBook, ...data } as any);
+      toast.success("도서 수정이 완료됐습니다.");
+      cancelEditBook();
+    } catch {
+      toast.error("도서 저장에 실패했습니다. 입력 내용은 그대로 유지됩니다.");
+    }
   };
 
   const handleAddBook = async () => {
@@ -476,14 +630,24 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
     if (bookForm.youtubeUrl) payload.youtubeUrl = bookForm.youtubeUrl;
     if (bookForm.googleDriveUrl) payload.googleDriveUrl = bookForm.googleDriveUrl;
     if (bookForm.webtoonUrl) payload.webtoonUrl = bookForm.webtoonUrl;
-    await createBook.mutateAsync(payload);
-    setShowAddBook(false);
-    setBookForm({ title: "", author: "", genre: "classic", creativeGenre: "other", content: "", description: "", youtubeUrl: "", googleDriveUrl: "", webtoonUrl: "" });
+    try {
+      await createBook.mutateAsync(payload);
+      setShowAddBook(false);
+      setBookForm({ title: "", author: "", genre: "classic", creativeGenre: "other", content: "", description: "", youtubeUrl: "", googleDriveUrl: "", webtoonUrl: "" });
+      toast.success("새 도서를 등록했습니다.");
+    } catch {
+      toast.error("도서 등록에 실패했습니다. 입력 내용은 그대로 유지됩니다.");
+    }
   };
 
-  const handleDeleteBook = async (id: number) => {
-    if (!confirm("정말 삭제하시겠습니까?")) return;
-    await deleteBook.mutateAsync({ id });
+  const handleDeleteBook = async (id: number, title: string) => {
+    if (!confirm(`“${title}” 도서를 영구 삭제할까요?\n관련 책갈피·독서 진행·열람 기록도 삭제될 수 있으며 복구하기 어렵습니다.`)) return;
+    try {
+      await deleteBook.mutateAsync({ id });
+      toast.success("도서를 삭제했습니다.");
+    } catch {
+      toast.error("도서를 삭제하지 못했습니다. 다시 확인해 주세요.");
+    }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -617,6 +781,10 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
 
         {booksLoading ? (
           <div className="animate-pulse text-muted-foreground">로딩 중...</div>
+        ) : booksError ? (
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            도서 목록을 불러오지 못했습니다. <Button variant="outline" size="sm" onClick={() => void refetchBooks()}>다시 불러오기</Button>
+          </div>
         ) : books && books.length > 0 && filteredBooks.length > 0 ? (
           <div className="space-y-3">
             {filteredBooks.map((book) => (
@@ -641,8 +809,8 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
                     <Input placeholder="구글 드라이브 문서 URL" value={bookForm.googleDriveUrl} onChange={(e) => setBookForm({ ...bookForm, googleDriveUrl: e.target.value })} />
                     <textarea className="w-full border border-input rounded px-3 py-2 text-sm bg-background resize-y min-h-[80px]" placeholder="본문 수정 (비워두면 기존 내용 유지)" value={bookForm.content} onChange={(e) => setBookForm({ ...bookForm, content: e.target.value })} />
                     <div className="flex gap-2">
-                      <Button size="sm" onClick={handleSaveBook} disabled={updateBook.isPending}><Save className="w-4 h-4 mr-1" /> 저장</Button>
-                      <Button variant="outline" size="sm" onClick={() => setEditingBook(null)}><X className="w-4 h-4 mr-1" /> 취소</Button>
+                      <Button size="sm" onClick={handleSaveBook} disabled={loadingBookDetail || updateBook.isPending}><Save className="w-4 h-4 mr-1" /> {loadingBookDetail ? "본문 확인 중…" : "저장"}</Button>
+                      <Button variant="outline" size="sm" onClick={cancelEditBook}><X className="w-4 h-4 mr-1" /> 취소</Button>
                     </div>
                   </div>
                 ) : (
@@ -655,8 +823,8 @@ function BooksTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> }) {
                       <span className="text-muted-foreground ml-2">— {book.author}</span>
                     </div>
                     <div className="flex gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => startEditBook(book)}><Edit className="w-4 h-4" /></Button>
-                      <Button variant="ghost" size="sm" className="text-destructive" onClick={() => handleDeleteBook(book.id)}><Trash2 className="w-4 h-4" /></Button>
+                      <Button variant="ghost" size="sm" aria-label={`${book.title} 수정`} onClick={() => void startEditBook(book)}><Edit className="w-4 h-4" /></Button>
+                      <Button variant="ghost" size="sm" className="text-destructive" aria-label={`${book.title} 영구 삭제`} disabled={deleteBook.isPending} onClick={() => void handleDeleteBook(book.id, book.title)}><Trash2 className="w-4 h-4" /></Button>
                     </div>
                   </div>
                 )}
@@ -793,7 +961,7 @@ function CreativeReviewTab({ utils }: { utils: ReturnType<typeof trpc.useUtils> 
 
 // ==================== MEMBERS TAB ====================
 function MembersTab() {
-  const { data: members, isLoading } = trpc.admin.users.useQuery();
+  const { data: members, isLoading, isError, refetch } = trpc.admin.users.useQuery();
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const { data: readingHistory, isLoading: historyLoading } = trpc.admin.userReadingHistory.useQuery(
     { userId: selectedUserId! },
@@ -802,6 +970,13 @@ function MembersTab() {
 
   if (isLoading) {
     return <div className="animate-pulse text-muted-foreground text-center py-12">회원 목록 로딩 중...</div>;
+  }
+
+  if (isError) {
+    return <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+      회원 목록을 불러오지 못했습니다. 회원이 0명이라는 뜻은 아닙니다.
+      <Button variant="outline" size="sm" className="ml-3" onClick={() => void refetch()}>다시 불러오기</Button>
+    </div>;
   }
 
   return (
@@ -945,11 +1120,11 @@ function EmailTab() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState<{ success: boolean; sentCount?: number; message?: string } | null>(null);
+  const [result, setResult] = useState<{ success: boolean; recipientCount?: number; message?: string } | null>(null);
 
   const sendEmail = trpc.admin.sendBulkEmail.useMutation({
     onSuccess: (data) => {
-      setResult({ success: true, sentCount: data.sentCount });
+      setResult({ success: true, recipientCount: data.recipientCount });
       setSubject("");
       setBody("");
     },
@@ -963,7 +1138,7 @@ function EmailTab() {
       alert("제목과 내용을 모두 입력해주세요.");
       return;
     }
-    if (!confirm(`전체 회원에게 홍보 메일을 발송하시겠습니까?\n\n제목: ${subject}`)) return;
+    if (!confirm(`관리자에게 회원 홍보 메일 발송 요청 초안을 전달할까요?\n회원에게 실제 이메일이 발송되지는 않습니다.\n\n제목: ${subject}`)) return;
     setSending(true);
     setResult(null);
     try {
@@ -976,9 +1151,9 @@ function EmailTab() {
   return (
     <div className="space-y-6">
       <section className="border border-border rounded-lg p-6 bg-card">
-        <h2 className="text-lg font-bold mb-4">📧 전체 홍보 메일 발송</h2>
+        <h2 className="text-lg font-bold mb-4">📧 회원 메일 발송 요청</h2>
         <p className="text-sm text-muted-foreground mb-4">
-          가입된 모든 회원의 이메일로 홍보 메일을 일괄 발송합니다.
+          현재 직접 메일 발송 기능은 연결되지 않았습니다. 여기서 작성한 내용은 관리자에게 알림으로 전달되며 회원에게 실제 이메일이 발송되지는 않습니다.
         </p>
 
         <div className="space-y-4">
@@ -1000,16 +1175,16 @@ function EmailTab() {
             />
           </div>
           <Button onClick={handleSend} disabled={sending || !subject.trim() || !body.trim()} className="gap-2">
-            {sending ? (<><Loader2 className="w-4 h-4 animate-spin" />발송 중...</>) : (<><Send className="w-4 h-4" />전체 발송</>)}
+            {sending ? (<><Loader2 className="w-4 h-4 animate-spin" />요청 전달 중...</>) : (<><Send className="w-4 h-4" />관리자에게 발송 요청 전달</>)}
           </Button>
         </div>
 
         {result && (
           <div className={`mt-4 p-4 rounded-lg ${result.success ? "bg-green-50 border border-green-200" : "bg-destructive/10 border border-destructive/30"}`}>
             {result.success ? (
-              <p className="text-sm text-green-800">✅ {result.sentCount}명에게 메일이 발송되었습니다.</p>
+              <p className="text-sm text-green-800">✅ 관리자에게 발송 요청이 전달되었습니다. 예상 대상 {result.recipientCount}명이며, 실제 회원 메일은 발송되지 않았습니다.</p>
             ) : (
-              <p className="text-sm text-destructive">❌ 발송 실패: {result.message}</p>
+              <p className="text-sm text-destructive">❌ 요청 전달 실패: {result.message}</p>
             )}
           </div>
         )}

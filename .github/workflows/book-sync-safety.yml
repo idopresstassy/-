@@ -1,0 +1,30 @@
+name: Book mirror synchronization safety
+on:
+  pull_request:
+    paths:
+      - 'server/bookSync.ts'
+      - 'server/bookSync.test.ts'
+      - 'client/src/pages/Admin.tsx'
+      - 'supabase/migrations/*book_sync*'
+      - '.github/workflows/book-sync-safety.yml'
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: TypeScript type check
+        run: pnpm check
+      - name: Unit tests
+        run: pnpm test
+      - name: Production build
+        run: pnpm build

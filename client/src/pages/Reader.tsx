@@ -1,3 +1,4 @@
+import "@/styles/readingSurfaces.css";
 import { browserUuid } from "@/lib/browserUuid";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
@@ -67,11 +68,12 @@ export default function Reader() {
     { enabled: bookId > 0, retry: false, trpc: { abortOnUnmount: true } }
   );
 
-  // Fetch Google Drive content if available
-  const { data: gdriveData, isLoading: gdriveLoading, error: gdriveError, refetch: refetchDrive } =
+  // Prefer the verified Supabase mirror. Legacy Google Docs fetching remains
+  // a fallback for books not yet synchronized (or when no mirror exists).
+  const { data: gdriveData, isLoading: gdriveLoading, isError: gdriveError, refetch: retryGdrive } =
     trpc.books.fetchGoogleDriveContent.useQuery(
       { url: book?.googleDriveUrl || "" },
-      { enabled: !!book?.googleDriveUrl, retry: false, trpc: { abortOnUnmount: true } }
+      { enabled: !!book?.googleDriveUrl && !book?.content?.trim(), retry: false, trpc: { abortOnUnmount: true } }
     );
 
   // Reading progress
@@ -122,16 +124,21 @@ export default function Reader() {
   const removeBookmarkMutation = trpc.bookmarks.remove.useMutation();
   const utils = trpc.useUtils();
 
+  const adminRetry = useRef("");
   useEffect(() => {
-    if (user?.role === "admin") void refetchBook();
-  }, [user?.id, user?.role, refetchBook]);
+    const key = user?.id + ":" + bookId;
+    if (bookId > 0 && user?.role === "admin" && bookError?.data?.code === "NOT_FOUND" && adminRetry.current !== key) {
+      adminRetry.current = key;
+      void refetchBook();
+    }
+  }, [bookId, user?.id, user?.role, bookError?.data?.code, refetchBook]);
 
   // Determine content (offline fallback handled below after useOfflineCache)
   const [offlineBook, setOfflineBook] = useState<{ content: string; title: string; author: string } | null>(null);
 
   const content = useMemo(() => {
+    if (book?.content?.trim()) return book.content;
     if (gdriveData?.content) return gdriveData.content;
-    if (book?.content) return book.content;
     if (offlineBook?.content) return offlineBook.content;
     return "";
   }, [gdriveData, book, offlineBook]);
@@ -342,6 +349,8 @@ export default function Reader() {
   const isContentLoading =
     bookLoading || (!!book?.googleDriveUrl && gdriveLoading);
 
+  const missingText = !isContentLoading && !lines.length && !!book;
+
   // Fully ready to show content (measured + content loaded)
   const isFullyReady = isReady && !isContentLoading && lines.length > 0;
 
@@ -374,20 +383,21 @@ export default function Reader() {
     setIsReady(true);
   }, [isEinkMode]);
 
+  const [layoutDelayed, setLayoutDelayed] = useState(false);
   useEffect(() => {
-    // Retry measure until containerRef is available (handles early return during bookLoading)
-    if (!isReady) {
-      const retryTimer = setInterval(() => {
-        if (containerRef.current) {
-          measure();
-          clearInterval(retryTimer);
-        }
-      }, 50);
-      // Also try immediately
+    if (isReady || isContentLoading || !lines.length) return;
+    // Some e-readers initially report zero size and lack ResizeObserver.
+    measure();
+    let attempts = 0;
+    const timer = setInterval(() => {
       measure();
-      return () => clearInterval(retryTimer);
-    }
-  }, [measure, isReady]);
+      if (++attempts >= 20) {
+        clearInterval(timer);
+        setLayoutDelayed(true);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [measure, isReady, isContentLoading, lines.length]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -896,7 +906,7 @@ export default function Reader() {
     return (
       <div className={`fixed inset-0 z-50 flex flex-col gap-5 items-center justify-center ${THEME_CLASSES[theme]}`}>
         <p role="status">도서를 불러오는 중…</p>
-        <button onClick={onClose} className="min-h-11 px-4 border rounded">책 목록으로 돌아가기</button>
+        <button onClick={onClose} className="min-h-11 rounded border px-4">책 목록으로 돌아가기</button>
       </div>
     );
   }
@@ -905,7 +915,7 @@ export default function Reader() {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#fdfbf7] gap-4">
         <p role="alert" className="text-lg text-center px-5">{bookError && bookError.data?.code !== "NOT_FOUND" ? "도서를 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요." : "도서를 찾을 수 없습니다."}</p>
-        <button onClick={() => void refetchBook()} className="min-h-11 px-5 border rounded">다시 불러오기</button>
+        {bookId > 0 && <button onClick={() => void refetchBook()} className="min-h-11 rounded border px-5">다시 불러오기</button>}
         <button
           onClick={() => navigate("/")}
           className="flex items-center gap-2 text-amber-600 hover:underline"
@@ -917,23 +927,13 @@ export default function Reader() {
     );
   }
 
-  if (gdriveError && !content) {
-    return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-white text-black gap-5 p-5">
-        <p role="alert">책 본문을 불러오지 못했습니다.</p>
-        <button onClick={() => void refetchDrive()} className="min-h-11 px-5 border rounded">다시 불러오기</button>
-        <button onClick={onClose} className="min-h-11 px-5 border rounded">책 목록으로 돌아가기</button>
-      </div>
-    );
-  }
-
   const displayTitle = book?.title || offlineBook?.title || "";
   const audioPending = audioRequest !== null || isAudioLoading;
 
   return (
     <div
       data-reader-theme={theme}
-      className={`reader-shell fixed inset-0 z-50 flex flex-col ${isEinkMode ? "reader-eink" : "transition-colors duration-300"} ${THEME_CLASSES[theme]}`}
+      className={`reader-shell reader-premium fixed inset-0 z-50 flex flex-col ${isEinkMode ? "reader-eink" : "transition-colors duration-300"} ${THEME_CLASSES[theme]}`}
     >
       {/* Header */}
       <header
@@ -956,18 +956,21 @@ export default function Reader() {
           </h1>
         </div>
 
-        <div className="reader-toolbar flex flex-wrap items-center justify-end gap-1">
+        <div className="reader-toolbar flex flex-wrap items-center justify-end gap-1" aria-label="전자책 읽기 도구">
           <button
             onClick={toggleAudioPlayback}
-            className={`p-2 hover:bg-black/5 rounded-full transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
-            title={audioPending ? "음성 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "낭독 시작"}
-            aria-label={audioPending ? "음성 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "낭독 시작"}
+            className={`reader-narration-button flex flex-col items-center justify-center gap-0.5 min-w-[65px] px-1.5 py-1 hover:bg-black/5 rounded-lg transition-colors ${isAudioPlaying ? "text-amber-600" : ""}`}
+            title={audioPending ? "낭독 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "뷰어 낭독 듣기"}
+            aria-label={audioPending ? "낭독 불러오기 취소" : isAudioPlaying ? "낭독 일시정지" : "뷰어 낭독 듣기"}
           >
             {audioPending ? <Loader2 className="w-5 h-5 animate-spin" /> : isAudioPlaying ? <Pause className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+            <span className="text-[10px] leading-tight font-semibold">{audioPending ? "불러오는 중" : isAudioPlaying ? "일시정지" : "낭독 듣기"}</span>
           </button>
           {tocItems.length > 0 && (
             <button
               onClick={() => { setShowToc(!showToc); setShowStudyMaterial(false); setShowSettings(false); }}
+              aria-label="차례 열기"
+              aria-expanded={showToc}
               className={`p-2 hover:bg-black/5 rounded-full transition-colors ${showToc ? "text-amber-500" : ""}`}
               title="차례"
             >
@@ -977,6 +980,8 @@ export default function Reader() {
           {book?.studyMaterial && (
             <button
               onClick={() => { setShowStudyMaterial(!showStudyMaterial); setShowToc(false); setShowSettings(false); }}
+              aria-label="학습자료 열기"
+              aria-expanded={showStudyMaterial}
               className={`p-2 hover:bg-black/5 rounded-full transition-colors ${showStudyMaterial ? "text-amber-500" : ""}`}
               title="학습자료"
             >
@@ -1006,6 +1011,8 @@ export default function Reader() {
               isCached ? "text-green-600" : ""
             }`}
             title={isCached ? "오프라인 저장됨 (클릭하여 삭제)" : "오프라인 저장"}
+            aria-label={isCached ? "오프라인 저장 삭제" : "오프라인 저장"}
+            aria-pressed={isCached}
           >
             {isCaching ? (
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -1229,7 +1236,7 @@ export default function Reader() {
 
               {/* Audio playback */}
               <div>
-                <p className="text-xs font-bold mb-3 opacity-60 uppercase tracking-wider">오디오 낭독</p>
+                <p className="text-xs font-bold mb-3 opacity-60 uppercase tracking-wider">뷰어 낭독 듣기</p>
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
                   <button onClick={() => skipAudioSentence(-1)} className="p-2 rounded hover:bg-black/5" title="이전 문단" aria-label="이전 문단">
                     <SkipBack className="w-5 h-5" />
@@ -1240,7 +1247,7 @@ export default function Reader() {
                     className="flex flex-1 items-center justify-center gap-2 rounded-full bg-amber-600 px-3 py-2 text-white text-sm disabled:opacity-50"
                   >
                     {audioPending ? <Loader2 className="w-4 h-4 animate-spin" /> : isAudioPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    {audioPending ? "불러오기 취소" : isAudioPlaying ? "일시정지" : "듣기"}
+                    {audioPending ? "불러오기 취소" : isAudioPlaying ? "일시정지" : "낭독 듣기"}
                   </button>
                   <button onClick={() => skipAudioSentence(1)} className="p-2 rounded hover:bg-black/5" title="다음 문단" aria-label="다음 문단">
                     <SkipForward className="w-5 h-5" />
@@ -1377,10 +1384,19 @@ export default function Reader() {
 
       {/* Main Content Area */}
       <main className="flex-1 min-h-0 relative w-full overflow-hidden flex items-center justify-center">
-        {!isFullyReady && (
+        {missingText && (
+          <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-inherit px-4 text-center">
+            <p className="font-semibold">{gdriveError ? "원문을 불러오지 못했습니다." : "표시할 본문이 없습니다."}</p>
+            <p className="text-sm opacity-80">잠시 후 다시 시도해 주세요. 이미 저장한 오프라인 도서는 그대로 남아 있습니다.</p>
+            <button type="button" className="min-h-11 rounded-lg border px-5 py-2 font-medium" onClick={() => void (book?.googleDriveUrl ? retryGdrive() : refetchBook())}>원문 다시 불러오기</button>
+          </div>
+        )}
+        {!isFullyReady && !missingText && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-inherit">
             <Loader2 className={`w-10 h-10 ${isEinkMode ? '' : 'animate-spin'} text-amber-500`} />
-            <p className="font-serif text-sm">문서를 불러오는 중입니다...</p>
+            {layoutDelayed && !isContentLoading && lines.length > 0 ? (
+              <button type="button" className="min-h-11 rounded border px-5" onClick={measure}>화면 크기 다시 확인하기</button>
+            ) : <p className="font-serif text-sm">문서를 불러오는 중입니다...</p>}
           </div>
         )}
 

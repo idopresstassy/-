@@ -47,8 +47,20 @@ export async function setupVite(app: Express, server: Server) {
   });
 }
 
-export function serveStatic(app: Express) {
-  const distPath =
+const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+// Only Vite's content-hashed files under /assets (e.g. index-CLF_FSqO.js,
+// legacy-reader-72e5afce4a0d.css) may be cached immutably. index.html, sw.js,
+// manifest.json and the SPA fallback must keep revalidating on every request.
+const CONTENT_HASHED_ASSET =
+  /^\/assets\/(?:[^/]+\/)*[^/]+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/;
+
+export function isContentHashedAsset(urlPath: string): boolean {
+  return CONTENT_HASHED_ASSET.test(urlPath);
+}
+
+export function serveStatic(app: Express, distPath?: string) {
+  distPath ??=
     process.env.NODE_ENV === "development"
       ? path.resolve(import.meta.dirname, "../..", "dist", "public")
       : path.resolve(import.meta.dirname, "public");
@@ -58,7 +70,19 @@ export function serveStatic(app: Express) {
     );
   }
 
-  app.use(express.static(distPath));
+  app.use(
+    express.static(distPath, {
+      setHeaders: (res, filePath) => {
+        const relativePath = path
+          .relative(distPath, filePath)
+          .split(path.sep)
+          .join("/");
+        if (isContentHashedAsset(`/${relativePath}`)) {
+          res.setHeader("Cache-Control", IMMUTABLE_CACHE_CONTROL);
+        }
+      },
+    })
+  );
 
   // fall through to index.html if the file doesn't exist
   app.use("*", (_req, res) => {
