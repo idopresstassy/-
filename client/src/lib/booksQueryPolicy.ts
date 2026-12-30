@@ -1,9 +1,9 @@
 /**
- * Render Free 인스턴스가 대기 상태에서 다시 시작할 때의 지연을 견디도록
- * 도서 목록 요청에 적용하는 공통 정책입니다.
+ * 도서 목록의 일시적인 통신 오류는 한 번 재시도합니다.
+ * 요청별 제한 시간 이후에는 재시도 버튼을 보여 주어 무한 대기를 피합니다.
  */
 export const booksQueryOptions = {
-  retry: 3,
+  retry: 1,
   retryDelay: (attemptIndex: number) => Math.min(1000 * 2 ** attemptIndex, 8000),
   refetchOnWindowFocus: true,
 } as const;

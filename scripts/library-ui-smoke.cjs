@@ -103,7 +103,7 @@ const { chromium } = require("playwright");
         const book = {
           id: 9004, title: "전자책 읽기 테스트", author: "명작무료책방",
           genre: "classic", description: "테스트 도서",
-          content: "책장을 펼쳤습니다. 첫 문장을 읽습니다.\n두 번째 문장도 여기에 있습니다.\n세 번째 문장입니다.",
+          content: "책장을 펼쳤습니다. 첫 문장을 읽습니다.\n두 번째 문장도 여기에 있습니다.\n세 번째 문장입니다.".repeat(80),
           googleDriveUrl: null, tableOfContents: "첫 문장", studyMaterial: "",
         };
         await fixturePage.route("**/api/trpc/**", async (route) => {
@@ -130,7 +130,23 @@ const { chromium } = require("playwright");
         await fixturePage.getByRole("button", { name: "뷰어 낭독 듣기" }).waitFor();
         await fixturePage.getByRole("button", { name: "읽기 설정" }).click();
         await fixturePage.getByRole("heading", { name: "읽기 설정" }).waitFor();
+        await fixturePage.getByRole("button", { name: /이북 단말기/ }).click();
         await fixturePage.getByRole("button", { name: "읽기 설정 닫기" }).click();
+        await fixturePage.locator(".reader-shell.reader-eink").waitFor();
+        const pageNumber = fixturePage.locator('[aria-label="현재 페이지"]');
+        await fixturePage.getByRole("button", { name: "다음 페이지" }).click();
+        await pageNumber.filter({ hasText: /^2 \/ / }).waitFor({ timeout: 5000 });
+        await fixturePage.getByRole("button", { name: "이전 페이지" }).click();
+        await pageNumber.filter({ hasText: /^1 \/ / }).waitFor({ timeout: 5000 });
+        await fixturePage.reload();
+        await fixturePage.locator(".reader-shell.reader-eink").waitFor();
+        const originalText = book.content;
+        book.content = "  ";
+        await fixturePage.reload();
+        await fixturePage.getByText("표시할 본문이 없습니다.").waitFor({ timeout: 5000 });
+        book.content = originalText;
+        await fixturePage.getByRole("button", { name: "원문 다시 불러오기" }).click();
+        await fixturePage.locator("[data-line-index]").first().waitFor({ timeout: 5000 });
         await fixturePage.getByRole("button", { name: "책 목록으로" }).click();
         await fixturePage.getByRole("heading", { name: "명작무료책방" }).waitFor();
       } finally {
