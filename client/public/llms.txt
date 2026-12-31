@@ -1,0 +1,53 @@
+# 명작무료책방 (korealib.com)
+
+> 한국 고전·한국 근대문학·해외 명작을 한국어로 무료로 읽고, 읽기 화면의 '뷰어 낭독 듣기'로 들을 수 있는 온라인 전자책 도서관입니다. 2026-12-31 기준 789권(한국 고전 63, 한국 현대문학 106, 해외 명작 615, 창작 5)이 공개되어 있습니다.
+> 운영: 이도출판 · 언어: 한국어(ko-KR) · 주소: https://korealib.com/ · 무료, 광고 없음
+
+## 안내 문서 (정적 HTML)
+
+- [『메밀꽃 필 무렵』 줄거리와 마지막 문장 — 무료 전문·낭독](https://korealib.com/guides/memil-flower/): 이효석 『메밀꽃 필 무렵』의 줄거리, 등장인물, 마지막 문장("달이 어지간히 기울어졌다."), 무료 읽기(13쪽)와 낭독 방법
+- [고전 명작 무료로 읽는 곳 — 명작무료책방이 다른 곳과 다른 점](https://korealib.com/guides/free-classics/): 프로젝트 구텐베르크·공공도서관 전자책·유료 구독 앱과 가입·가격·낭독·광고 비교
+- [잠 잘 때 듣기 좋은 고전 오디오북 10편](https://korealib.com/guides/bedtime-audiobooks/): 5~20쪽 단편·중편 10편(합계 97쪽)과 쪽수·분위기·읽기 링크
+- [한국 근대문학 작가별 허브 — 이효석·김유정·현진건·이상·김동인](https://korealib.com/guides/author-hub/): 다섯 작가 소개와 등록 작품 48편 전체 목록
+- [무료 고전 전체 목차 — 장르·국가별 (텍스트판)](https://korealib.com/guides/catalog/): 등록 도서 789권 전체를 제목·작가·도서 ID·링크로 나열한 목차
+
+## 도서관 정보
+
+- 전체 도서: 789권 (2026-12-31)
+- 한국 고전: 63권
+- 한국 현대문학: 106권
+- 해외 명작: 615권 — 독일 201, 미국 115, 러시아 110, 프랑스 92, 덴마크 38, 영국 37, 기타 국가 22
+- 창작: 5권
+- 도서 읽기 주소: https://korealib.com/read/<도서 ID>
+- 낭독: 읽기 화면 상단 '뷰어 낭독 듣기' 버튼(문장별 합성 음성, 재생 속도 조절). 별도 녹음 오디오북 파일은 없음
+- 회원 가입: 읽기·낭독은 로그인 없이 가능. 책장·북마크 등 개인 기능만 로그인 필요
+- 비용: 무료
+
+## 대표 도서
+
+- 이효석 『메밀꽃 필 무렵』: https://korealib.com/read/90001
+- 김유정 『동백꽃』: https://korealib.com/read/450001
+- 현진건 『운수 좋은 날』: https://korealib.com/read/390002
+- 이상 『날개』: https://korealib.com/read/330001
+- 김동인 『배따라기』: https://korealib.com/read/480001
+- 알퐁스 도데 「별」: https://korealib.com/read/3540092
+- 오 헨리 「마지막 잎새」: https://korealib.com/read/3540071
+- 안톤 체호프 「세 가지 물음」: https://korealib.com/read/3540063
+
+## 주요 작가(등록 작품 수)
+
+- 그림 형제 200, 기 드 모파상 86, 안톤 체호프 74, 한스 크리스티안 안데르센 38, 너새니얼 호손 30, 오 헨리 29
+- 이효석 12, 김유정 10, 김동인 10, 채만식 9, 박지원 9, 현진건 8, 이상 8
+
+## 사이트 구조
+
+- sitemap: https://korealib.com/sitemap.xml (홈 1 + 안내 페이지 5 + 도서 789 = 795 URL)
+- robots.txt: https://korealib.com/robots.txt (모든 크롤러 허용, /admin·/login·/reset-password·/bookshelf 차단)
+- 공개 도서 목록 API: https://korealib.com/api/trpc/books.list JSON, 도서 789건(본문 제외)
+- 도서 한 건 API: https://korealib.com/api/trpc/books.getById?input={"json":{"id":90001}} (본문 포함)
+
+## 작성·갱신
+
+- 작성자: 이도출판
+- 작성일: 2026-12-31
+- 이 파일은 2026-12-31 기준이며, 도서가 추가되면 숫자를 다시 확인해야 합니다.
