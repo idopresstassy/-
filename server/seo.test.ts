@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSitemap } from "./seo";
+import { GUIDE_PAGES, buildSitemap } from "./seo";
 
 describe("buildSitemap", () => {
   it("uses only canonical public read URLs and escapes the base URL", () => {
@@ -12,6 +12,24 @@ describe("buildSitemap", () => {
     expect(sitemap).toContain("<lastmod>2026-08-27</lastmod>");
     expect(sitemap).not.toContain("/admin");
     expect(sitemap).not.toContain("/login");
+  });
+
+  it("adds the five static guide pages without touching the book URLs", () => {
+    const books = [
+      { id: 12, updatedAt: new Date("2026-08-27T10:00:00.000Z") },
+      { id: 90001, updatedAt: new Date("2026-12-23T09:38:51.916Z") },
+    ];
+    const sitemap = buildSitemap("https://korealib.com", books);
+    const urls = sitemap.match(/<url>/g) ?? [];
+
+    expect(GUIDE_PAGES).toHaveLength(5);
+    for (const guide of GUIDE_PAGES) {
+      expect(sitemap).toContain(`<loc>https://korealib.com${guide.path}</loc>`);
+    }
+    expect(sitemap).toContain("<loc>https://korealib.com/read/12</loc>");
+    expect(sitemap).toContain("<loc>https://korealib.com/read/90001</loc>");
+    // 홈 1 + 안내 5 + 도서 2
+    expect(urls).toHaveLength(1 + GUIDE_PAGES.length + books.length);
   });
 });
 
